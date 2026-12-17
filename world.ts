@@ -7,6 +7,7 @@ import {
   type Gate,
   giftCount,
   heightAt,
+  landingDip,
   maxFrameTime,
   type Run,
   sightDistance,
@@ -24,6 +25,7 @@ import { contactShadows, snowfall, Snowfield } from './snow.ts';
 const sunlight = new THREE.Vector3(64, 78, -112);
 const shadowRight = new THREE.Vector3(0, 1, 0).cross(sunlight).normalize();
 const shadowUp = sunlight.clone().cross(shadowRight).normalize();
+const turnBank = THREE.MathUtils.degToRad(2.25);
 
 export class World {
   private scene = new THREE.Scene();
@@ -53,6 +55,7 @@ export class World {
   private station = patrolStation(this.scene, this.painted);
   private skis = skis(this.scene);
   private lean = 0;
+  readonly reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   private frameCount = 0;
   private sampleTime = 0;
   private pixelRatio = 1;
@@ -167,14 +170,17 @@ export class World {
     // results screen inside a branch or trunk after a long frame.
     const s = run.player.s - (run.failure ? 6 + maxFrameTime * run.speed : 0);
     const { jump, flight } = run;
-    const landing = Math.max(0, 1 - (run.time - run.landedAt) / 0.36);
+    const reduced = this.reducedMotion.matches;
+    const dip = reduced ? 0 : landingDip(run.time - run.landedAt);
     const t = flight ? (s - flight.s) / flight.length : 0;
     const pitch = flight
       ? 0.06 * (1 - t) ** 2 - 0.118 * Math.sin(t * Math.PI)
       : 0.06 * (jump?.rise(x, s) ?? 0) / takeoffHeight;
     this.lean = THREE.MathUtils.damp(this.lean, steering * (flight ? 0.3 : 1), 8, dt);
-    camera.position.set(x, skiHeight(x, s, jump) + eyeHeight - 0.19 * Math.sin(landing * Math.PI), 0);
-    camera.rotation.set(cameraPitch(x, s) - 0.088 + pitch, -0.035 * this.lean, -0.028 * this.lean, 'YXZ');
+    // Follow the skis' smoothed lean, including the extra 25% at full stick.
+    const bank = reduced ? 0 : -turnBank * this.lean;
+    camera.position.set(x, skiHeight(x, s, jump) + eyeHeight - dip, 0);
+    camera.rotation.set(cameraPitch(x, s) - 0.088 + pitch - 0.12 * dip, -0.035 * this.lean, bank, 'YXZ');
     sky.position.set(x * 0.98, camera.position.y + sky.scale.y * 0.215, -450);
     this.placeSun(x, s);
     this.snow.move(s, jump);
@@ -195,7 +201,7 @@ export class World {
       this.viewWidth(1) / camera.aspect,
       time,
       renderer.domElement.height,
-      landing,
+      dip,
     );
     this.glints(run, s, time);
     gifts.count = 0;

@@ -12,6 +12,7 @@ import {
   Run,
   sightDistance,
 } from './course.ts';
+import { GamepadControls } from './gamepad.ts';
 import { save, saved, showResults } from './scores.ts';
 import { World } from './world.ts';
 
@@ -85,6 +86,7 @@ soundIcon();
 
 function play(event: Cue, side?: number) {
   if (!muted) audio?.play(event, side);
+  if (event === 'land' && !world.reducedMotion.matches) void gamepads.land();
   if (event === 'gift' || event === 'level' || event === 'ring') {
     cue.textContent = event === 'level' ? `Level ${run.level}` : event === 'ring' ? `+${ringBonus}` : '+10';
     cue.classList.toggle('gold', event === 'ring');
@@ -140,7 +142,6 @@ function indicateGate() {
 const keys = new Set<string>();
 let pointer: number | undefined;
 let touch = 0;
-let lastA = false;
 
 function setState(next: State) {
   document.body.dataset.state = state = next;
@@ -223,28 +224,24 @@ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const
   view.addEventListener(type, releasePointer);
 }
 
+const gamepads = new GamepadControls();
 let gamepadsAllowed = true;
+addEventListener('gamepadconnected', () => {
+  gamepadsAllowed = true;
+});
 function readControls() {
-  let pad: Gamepad | null | undefined;
+  let pads: (Gamepad | null)[] | undefined;
   if (gamepadsAllowed) {
     try {
-      pad = navigator.getGamepads?.().find((pad) => pad?.connected);
+      pads = navigator.getGamepads?.();
     } catch {
       // Embedding pages can disable the Gamepad API.
       gamepadsAllowed = false;
     }
   }
-  const pressed = pad?.buttons[0]?.pressed ?? false;
-  if (pressed && !lastA) start();
-  lastA = pressed;
-  const x = pad?.axes[0] ?? 0;
-  if (Math.abs(x) > 0.15) {
-    // Preserve the analogue dead zone and additional 25% steering authority.
-    return Math.sign(x) * (Math.abs(x) - 0.15) / 0.85 * 1.25;
-  }
   let keyboard = 0;
   for (const key of keys) keyboard = directions.get(key) ?? 0;
-  return touch || keyboard;
+  return gamepads.read(pads ?? [], start, touch || keyboard);
 }
 
 addEventListener('blur', () => {

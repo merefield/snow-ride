@@ -14,7 +14,10 @@ import {
   halfWidth,
   heightAt,
   Jump,
+  landingDip,
+  landingDuration,
   liftSpacing,
+  maxFrameTime,
   maxTrees,
   rescueFlight,
   ringBonus,
@@ -103,8 +106,8 @@ Deno.test('the opening hazards vary while leaving the centre clear until the fir
     const [skier, groomer] = run.obstacles;
     sides.add(Math.sign(skier.x));
     assert(skier.x * groomer.x < 0, 'both hazards on the same side');
-    for (let j = 0; j < 40; j++) run.advance(0.1, 0, silent);
-    assert(!run.failure && run.player.s === 200 && run.gates.length === 1, 'opening blocked');
+    for (let metre = 0; metre < gateSpacing; metre++) run.advance(1 / startSpeed, 0, silent);
+    assert(!run.failure && run.player.s === gateSpacing && run.gates.length === 1, 'opening blocked');
     reactions.add(!!skier.startled);
     firstGates.add(!!run.gates[0].jump);
   }
@@ -115,18 +118,19 @@ Deno.test('a slow frame cannot tunnel through a gift or obstacle', () => {
   const events: Cue[] = [];
   const run = newRun();
   const cue = (event: Cue) => events.push(event);
-  run.gifts[0] = { x: 0, s: 2.5 };
-  run.advance(0.1, 0, cue);
+  const step = startSpeed * maxFrameTime;
+  run.gifts[0] = { x: 0, s: step / 2 };
+  run.advance(maxFrameTime, 0, cue);
   assert(run.score === 10 && run.gifts.length === giftCount, 'gift score or pool size');
   assert(run.gifts[0].s > 200, 'gift did not respawn');
-  run.trees[0] = { x: 0, s: 7.5 };
-  run.advance(0.1, 0, cue);
-  run.advance(0.1, 0, cue);
+  run.trees[0] = { x: 0, s: 1.5 * step };
+  run.advance(maxFrameTime, 0, cue);
+  run.advance(maxFrameTime, 0, cue);
   assert(run.failure === 'You hit a tree!', 'missed the tree');
-  assert(events.join() === 'gift,crash' && run.player.s === 10, 'run continued after collision');
+  assert(events.join() === 'gift,crash' && run.player.s === 2 * step, 'run continued after collision');
   const next = newRun();
-  next.snowman = { x: 0, s: 2.5 };
-  next.advance(0.1, 0, silent);
+  next.snowman = { x: 0, s: step / 2 };
+  next.advance(maxFrameTime, 0, silent);
   assert(next.failure === 'You hit a snowman!', 'missed the snowman');
 });
 
@@ -203,18 +207,36 @@ Deno.test('steering is restricted only between takeoff and landing, even across 
       run.player.s = 99;
       run.gates = [{ x: 0, s: jump.s, number: 1, jump }];
       const cues: Cue[] = [];
-      const duration = jump.length / run.speed;
+      const takeoff = (jump.s - run.player.s) / run.speed;
+      const duration = 1.32;
       for (let frame = 1; frame <= fps * 1.5; frame++) {
         run.advance(1 / fps, direction, (cue) => cues.push(cue));
         const t = frame / fps;
-        const airborne = Math.min(duration, Math.max(0, t - 1 / startSpeed));
+        const airborne = Math.min(duration, Math.max(0, t - takeoff));
         const expected = direction * steerSpeed * (t - airborne + airborne * airSteering);
         assert(Math.abs(run.player.x - expected) < 1e-8, 'wrong horizontal movement');
         assert(Math.abs(run.player.s - (99 + t * startSpeed)) < 1e-8, 'lost downhill speed');
       }
-      assert(!run.flight && Math.abs(run.landedAt - 1.34) < 1e-9, 'incorrect touchdown time');
+      assert(!run.flight && Math.abs(run.landedAt - (takeoff + duration)) < 1e-9, 'incorrect touchdown time');
       assert(cues.join() === 'launch,land' && run.bonus === 0, 'missing an optional hoop cost the run');
     }
+  }
+});
+
+Deno.test('touchdown compresses once, rebounds gently and settles at every frame rate', () => {
+  assert(landingDip(Infinity) === 0 && landingDip(0) === 0, 'dip before first landing');
+  assert(landingDip(landingDuration) === 0 && landingDip(2) === 0, 'lingering landing motion');
+  for (const fps of [10, 30, 60, 120]) {
+    let deepest = 0, highest = 0;
+    for (let frame = 1; frame < fps * landingDuration; frame++) {
+      const age = frame / fps;
+      const dip = landingDip(age);
+      assert(age < landingDuration / 2 ? dip > 0 : dip <= 0, 'extra bounce');
+      deepest = Math.max(deepest, dip);
+      highest = Math.min(highest, dip);
+    }
+    assert(deepest > 0.34 && deepest < 0.38, 'unexpected compression');
+    assert(highest < -0.03 && highest > -0.07, 'unexpected rebound');
   }
 });
 

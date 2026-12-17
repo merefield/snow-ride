@@ -153,14 +153,17 @@ export class SkiAudio {
         this.note(t + 0.118, 1760, 0.11, 0.85);
         break;
       case 'land': {
+        // The skis slap down together, then powder fans out past each ear.
         const impact = this.ctx.createOscillator();
-        impact.frequency.setValueAtTime(108, t);
-        impact.frequency.exponentialRampToValueAtTime(56, t + 0.12);
-        impact.connect(this.envelope(0.17, t, 0.008, 0.25));
+        impact.frequency.setValueAtTime(145, t);
+        impact.frequency.exponentialRampToValueAtTime(67, t + 0.06);
+        impact.frequency.exponentialRampToValueAtTime(48, t + 0.22);
+        impact.connect(this.envelope(0.24, t, 0.006, 0.39));
         impact.start(t);
-        impact.stop(t + 0.25);
-        this.rush(t, 2600, 630, 0.32, 0.032, 0.43);
-        this.rush(t + 0.04, 2300, 1050, 0.28, 0.078, 0.5);
+        impact.stop(t + 0.39);
+        this.rush(t, 4600, 580, 0.45, 0.012, 0.34);
+        this.rush(t + 0.018, 2900, 610, 0.32, 0.069, 0.62, -1);
+        this.rush(t + 0.027, 2700, 580, 0.32, 0.073, 0.6, 1);
         break;
       }
       case 'scream': {
