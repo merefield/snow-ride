@@ -1,5 +1,5 @@
 import THREE from './deps_client.ts';
-import { heightAt, sightDistance } from './course.ts';
+import { firstLift, heightAt, liftSpacing, sightDistance } from './course.ts';
 import { Model } from './models.ts';
 
 const steel = 0x394f65;
@@ -64,7 +64,7 @@ export function lift(scene: THREE.Scene, material: THREE.Material) {
   scene.add(crossing);
   const matrix = new THREE.Matrix4();
   return (distance: number, time: number) => {
-    const s = 350 + 800 * Math.ceil((distance - 365) / 800);
+    const s = firstLift + liftSpacing * Math.ceil((distance - firstLift - 15) / liftSpacing);
     crossing.visible = s - distance < sightDistance;
     if (!crossing.visible) return;
     crossing.position.set(0, heightAt(0, s), distance - s);

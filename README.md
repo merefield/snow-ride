@@ -2,7 +2,11 @@
 
 ![Snow Ride, looking down the course from the starting flags](snow-ride.png)
 
-Ski through a rolling alpine forest in this first-person Three.js game. Steer between the red flags, avoid trees and snowmen, and collect presents. Every second is worth one point. Each present adds ten. Clear five race gates to level up, pick up speed and face more trees.
+Ski through a rolling alpine forest in this first-person Three.js game. Steer between the flags, dodge obstacles and collect presents. Every second is worth one point. Each present adds ten. Clear five race gates to level up, pick up speed and face more trees.
+
+**Blue gates** sit on a mogul. Line up with the painted arrows before takeoff. You have 22% of your usual steering in the air and full control as soon as you land. Fly through the gold hoop for 15 extra points. Missing the hoop is fine, but missing either colour of gate ends the run.
+
+Watch for trees, snowmen, stopped skiers and parked snow groomers. Ski too close and the skier screams or the groomer sounds its horn. A near miss is harmless. A collision ends the run. Look out for the rescue helicopter and the ski patrol chalet beyond the fence.
 
 ## Controls
 
@@ -13,7 +17,7 @@ Ski through a rolling alpine forest in this first-person Three.js game. Steer be
 | Pause or resume | Pause/resume button, P or Escape |
 | Toggle sound | Speaker button or M |
 
-The red marker points to the next gate. The first pair of flags marks the start. The game pauses if you leave the tab. Your best score and sound preference are saved in the browser when storage is available.
+The marker points to the next gate and matches its colour. The first pair of flags marks the start. The game pauses if you leave the tab. Your best score and sound preference are saved in the browser when storage is available.
 
 ## Run locally
 
