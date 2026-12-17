@@ -1,5 +1,6 @@
 import THREE from './deps_client.ts';
 import {
+  eyeHeight,
   flagHeight,
   type Gate,
   gateHalfWidth,
@@ -8,10 +9,13 @@ import {
   giftCount,
   halfWidth,
   heightAt,
-  type Point,
+  type Jump,
+  ringRadius,
+  type Run,
   sightDistance,
+  skiHeight,
 } from './course.ts';
-import { fencePanel, gatePole } from './models.ts';
+import { fencePanel, gatePole, Model } from './models.ts';
 import { seededRandom } from './random.ts';
 
 const navy = '#112d4b';
@@ -42,23 +46,29 @@ function mountain(ctx: CanvasRenderingContext2D, x: number, y: number, size: num
   ctx.restore();
 }
 
-function flagMaterial() {
+function flagMaterial(jump = false) {
   const map = paint(256, 512, (ctx) => {
     const gradient = ctx.createLinearGradient(0, 0, 256, 40);
-    gradient.addColorStop(0, '#d71629');
-    gradient.addColorStop(0.24, '#ff3921');
-    gradient.addColorStop(0.67, '#f71b23');
-    gradient.addColorStop(1, '#ff4526');
+    gradient.addColorStop(0, jump ? '#0553bb' : '#d71629');
+    gradient.addColorStop(0.24, jump ? '#009afc' : '#ff3921');
+    gradient.addColorStop(0.67, jump ? '#0272e4' : '#f71b23');
+    gradient.addColorStop(1, jump ? '#00a7f5' : '#ff4526');
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, 256, 512);
     ctx.fillStyle = navy;
     ctx.fill(new Path2D('M0 0 H256 V64 L0 130 Z M0 500 L256 432 V512 H0 Z'));
-    ctx.fillStyle = white;
+    ctx.fillStyle = jump ? '#ffcf18' : white;
     ctx.fill(new Path2D('M0 142 L256 74 V92 L0 160 Z M0 463 L256 395 V412 L0 480 Z'));
     mountain(ctx, 118, 51, 58);
     // Right-hand banner faces in. The left banner uses the mirrored artwork.
     ctx.fillStyle = white;
-    ctx.fill(new Path2D('M 44 304 L 132 184 H 207 L 121 304 L 207 400 H 132 Z'));
+    if (jump) {
+      ctx.fill(
+        new Path2D('M40 254L128 169L216 254V317L128 234L40 317Z M40 355L128 270L216 355V418L128 335L40 418Z'),
+      );
+    } else {
+      ctx.fill(new Path2D('M 44 304 L 132 184 H 207 L 121 304 L 207 400 H 132 Z'));
+    }
     ctx.fillStyle = '#ffffff50';
     ctx.fillRect(7, 0, 3, 512);
     ctx.fillRect(245, 0, 3, 512);
@@ -117,6 +127,7 @@ function flag(material: THREE.Material, side: number) {
 export function courseMarkers(scene: THREE.Scene, painted: THREE.Material) {
   const poleShape = gatePole(flagHeight);
   const cloth = flagMaterial();
+  const jumpCloth = flagMaterial(true);
   const signs = [signMaterial('Merefield Technology'), signMaterial('https://merefield.tech')];
   const markers = Array.from({ length: Math.ceil(sightDistance / gateSpacing) }, () => {
     const group = new THREE.Group();
@@ -138,7 +149,7 @@ export function courseMarkers(scene: THREE.Scene, painted: THREE.Material) {
 
   // The opening pair frames the start and is safely centred. Only the race
   // gates in run.gates count towards the next level.
-  const start = { x: 0, s: 13.5, number: 0 };
+  const start: Gate = { x: 0, s: 13.5, number: 0 };
   return (gates: Gate[], distance: number, time: number, field: number) => {
     start.s = field < 0.56 ? 52 : Math.max(13.5, 10.1 / field);
     const atStart = distance < start.s;
@@ -149,7 +160,8 @@ export function courseMarkers(scene: THREE.Scene, painted: THREE.Material) {
       group.position.set(gate.x, 0, distance - gate.s);
       for (const { support, panel, side } of sides) {
         const offset = side * gateHalfWidth;
-        support.position.set(offset, heightAt(gate.x + offset, gate.s), 0);
+        support.position.set(offset, heightAt(gate.x + offset, gate.s, gate.jump), 0);
+        panel.material = gate.jump ? jumpCloth : cloth;
         panel.rotation.y = 0.083 * Math.sin(time * 2.8 + side);
       }
       banner.visible = gate.number > 0 && gate.number % gatesPerLevel === 0;
@@ -160,6 +172,33 @@ export function courseMarkers(scene: THREE.Scene, painted: THREE.Material) {
         banner.position.y = (left + right) / 2 + flagHeight - 1.03;
       }
     });
+  };
+}
+
+/** A free-standing bonus target at the middle of a jump. Its open centre
+ * stays clear so the next gate remains visible through the hoop. */
+export function goldenHoop(scene: THREE.Scene) {
+  const rim = new Model();
+  const r = ringRadius + 0.17;
+  rim.part(new THREE.TorusGeometry(r, 0.19, 10, 72), 0xff9800, [0, 0, 0]);
+  rim.part(new THREE.TorusGeometry(r, 0.115, 8, 72), 0xffe322, [0, 0, 0.12]);
+  for (let i = 0; i < 8; i++) {
+    const arc = new THREE.TorusGeometry(r, 0.123, 8, 6, 0.124);
+    rim.part(arc.rotateZ(i * Math.PI / 4), 0xfffde5, [0, 0, 0.13]);
+  }
+  const hoop = new THREE.Mesh(
+    rim.build(),
+    new THREE.MeshLambertMaterial({
+      vertexColors: true,
+      emissive: 0x572000,
+    }),
+  );
+  scene.add(hoop);
+  return (distance: number, time: number, jump?: Jump) => {
+    hoop.visible = !!jump && jump.ringS > distance && jump.ringS - distance < 210;
+    if (!hoop.visible || !jump) return;
+    hoop.position.set(jump.x, jump.altitude(jump.x, jump.ringS) + eyeHeight, distance - jump.ringS);
+    hoop.rotation.z = time * 0.65;
   };
 }
 
@@ -251,21 +290,24 @@ function spray() {
   const material = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { lean: { value: 0 }, time: { value: 0 }, resolution: { value: 0 } },
+    uniforms: { lean: { value: 0 }, time: { value: 0 }, resolution: { value: 0 }, landing: { value: 0 } },
     vertexShader: `
       uniform float lean;
+      uniform float landing;
       uniform float time;
       uniform float resolution;
       varying vec4 color;
       void main() {
         float t = fract(position.x + time*(4.+position.z*2.) + modelMatrix[3].z*0.85);
-        float turn = min(1.,abs(lean));
-        vec3 p = vec3(-sign(lean)*(.14 + t*turn*(.27+position.y*.7)),
-                      .07 + 4.*t*(1.-t)*turn*(.23+position.z*.48),
+        float burst = smoothstep(0.,.68,landing);
+        float turn = max(burst, min(1.,abs(lean)));
+        float side = burst > .05 ? sign(position.y-.5) : -sign(lean);
+        vec3 p = vec3(side*(.14 + t*turn*(.27+position.y*.7+burst*.84)),
+                      .07 + 4.*t*(1.-t)*turn*(.23+position.z*.48+burst*.67),
                       -2.94 + t*(.46+position.y*.68));
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.);
-        gl_PointSize = clamp(resolution*(.002 + position.z*.006), 1.6, 11.);
-        vec3 tint = mix(vec3(.67,.81,1.), vec3(1.), smoothstep(.05,.48,position.x));
+        gl_PointSize = clamp(resolution*(.002 + position.z*.006)*(1.+1.2*burst), 1.6, 19.);
+        vec3 tint = mix(vec3(.63,.78,1.), vec3(1.), smoothstep(.05,.52,position.x));
         color = vec4(tint, smoothstep(.08,.9,turn)*(1.-t*t));
       }
     `,
@@ -287,25 +329,53 @@ export function skis(scene: THREE.Scene) {
   left.add(plume);
   right.add(plume.clone());
   scene.add(left, right);
-  return (x: number, s: number, lean: number, tangent: number, time: number, resolution: number) => {
+  return (
+    run: Run,
+    s: number,
+    lean: number,
+    tangent: number,
+    time: number,
+    resolution: number,
+    landing: number,
+  ) => {
+    const { player: { x }, jump, flight } = run;
+    const progress = flight ? (s - flight.s) / flight.length : 0;
+    const tuck = Math.sin(Math.PI * progress);
     const { uniforms } = plume.material;
-    uniforms.lean.value = lean;
+    uniforms.lean.value = flight ? 0 : lean;
+    uniforms.landing.value = landing;
     uniforms.time.value = time;
     uniforms.resolution.value = resolution;
     const scale = Math.min(1, 0.72 / (tangent + 0.095));
     for (const [i, blade] of [left, right].entries()) {
       const side = i * 2 - 1;
-      const centre = x + side * (0.62 * scale);
+      const centre = x + side * ((0.62 - tuck * 0.07) * scale);
       blade.scale.set(Math.sqrt(scale), 1, scale);
-      const y = heightAt(centre, s);
-      const grade = (heightAt(centre + lean * 0.5, s + 3) - y) / 3;
-      blade.position.set(centre, y + Math.abs(lean) * 0.025, side * lean * 0.09);
-      blade.rotation.set(Math.atan(grade), -lean * 0.16 * scale - side * 0.012, -lean * 0.22, 'YXZ');
+      const y = skiHeight(centre, s, jump);
+      // A ski outside a missed gate should follow the shoulder, even when
+      // its tip has crossed the line and the player hasn't reached it yet.
+      const path = jump && !flight && Math.abs(x - jump.x) > gateHalfWidth ? heightAt : skiHeight;
+      let grade = (path(centre + lean * 0.5, s + 3, jump) - y) / 3;
+      if (flight) {
+        const slope = (heightAt(centre, flight.end + 3) - heightAt(centre, flight.end)) / 3;
+        grade = THREE.MathUtils.lerp(grade, slope, THREE.MathUtils.smoothstep(progress, 0.58, 0.96));
+      }
+      blade.position.set(
+        centre,
+        y + Math.abs(lean) * 0.025 + tuck * (0.12 + side * 0.06),
+        side * lean * 0.09,
+      );
+      blade.rotation.set(
+        Math.atan(grade) + 0.09 * tuck,
+        -lean * 0.16 * scale - side * (0.012 + 0.08 * tuck),
+        -lean * 0.22 + side * 0.12 * tuck,
+        'YXZ',
+      );
     }
   };
 }
 
-export function giftSparkles(scene: THREE.Scene) {
+export function rewardSparkles(scene: THREE.Scene) {
   const map = paint(64, 64, (ctx) => {
     const halo = ctx.createRadialGradient(32, 32, 3, 32, 32, 32);
     halo.addColorStop(0, '#fff4a3');
@@ -318,15 +388,16 @@ export function giftSparkles(scene: THREE.Scene) {
     ctx.fillStyle = '#ffffec';
     ctx.fill(new Path2D('M32 8 L36 27 L50 32 L36 37 L32 56 L28 37 L14 32 L28 27Z'));
   });
+  const ringStars = 14;
   const stars = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(1, 1),
     new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false }),
-    giftCount * 5,
+    giftCount * 5 + ringStars,
   );
   stars.frustumCulled = false;
   scene.add(stars);
   const matrix = new THREE.Matrix4();
-  return (gifts: Point[], distance: number, time: number) => {
+  return ({ gifts, jump, player }: Run, distance: number, time: number) => {
     stars.count = 0;
     for (const { x, s } of gifts) {
       const z = distance - s;
@@ -342,6 +413,27 @@ export function giftSparkles(scene: THREE.Scene) {
           z,
         );
         stars.setMatrixAt(stars.count++, matrix);
+      }
+    }
+    if (jump && Math.abs(jump.ringS - distance) < 65) {
+      const ahead = jump.ringS - distance;
+      // The rim glints on approach. A hit sends a short shower of stars past
+      // the skier, leaving the line down the middle clear for the next turn.
+      const t = jump.collected ? -ahead / 24 : 0;
+      if (ahead > 0 || (jump.collected && t < 1)) {
+        const x = jump.collected ? player.x : jump.x;
+        const y = jump.altitude(x, jump.collected ? distance : jump.ringS) + eyeHeight;
+        for (let i = 0; i < ringStars; i++) {
+          const a = i * 2 * Math.PI / ringStars + time * 0.65;
+          const r = ringRadius + 0.2 + t * (3 + i % 4);
+          const size = (0.35 + 0.21 * Math.sin(i * 4 + time * 7)) * (1 - t);
+          matrix.makeScale(size, size, size).setPosition(
+            x + r * Math.cos(a),
+            y + r * Math.sin(a) - 1.3 * t,
+            jump.collected ? -10 + 5 * t : -ahead + 0.24,
+          );
+          stars.setMatrixAt(stars.count++, matrix);
+        }
       }
     }
     stars.instanceMatrix.needsUpdate = true;

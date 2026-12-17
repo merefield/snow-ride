@@ -1,5 +1,15 @@
 import THREE from './deps_client.ts';
-import { giftCount, heightAt, maxTrees, type Point, type Run, sightDistance } from './course.ts';
+import {
+  approachLength,
+  backslopeLength,
+  giftCount,
+  heightAt,
+  type Jump,
+  maxTrees,
+  type Point,
+  type Run,
+  sightDistance,
+} from './course.ts';
 import { seededRandom } from './random.ts';
 
 function powderTexture() {
@@ -64,7 +74,7 @@ function makeStrip(material: THREE.Material) {
   return strip;
 }
 
-function shapeStrip(geometry: THREE.PlaneGeometry, start: number) {
+function shapeStrip(geometry: THREE.PlaneGeometry, start: number, jump?: Jump) {
   const { position, normal, uv, color } = geometry.attributes;
   const n = new THREE.Vector3();
   for (let i = 0; i < rows; i++) {
@@ -74,8 +84,12 @@ function shapeStrip(geometry: THREE.PlaneGeometry, start: number) {
     for (let j = 0; j < columns.length; j++) {
       const x = columns[j];
       const v = i * columns.length + j;
-      position.setXYZ(v, x, heightAt(x, s), -z);
-      n.set(heightAt(x - 0.5, s) - heightAt(x + 0.5, s), 1, heightAt(x, s + 0.5) - heightAt(x, s - 0.5))
+      position.setXYZ(v, x, heightAt(x, s, jump), -z);
+      n.set(
+        heightAt(x - 0.5, s, jump) - heightAt(x + 0.5, s, jump),
+        1,
+        heightAt(x, s + 0.5, jump) - heightAt(x, s - 0.5, jump),
+      )
         .normalize();
       normal.setXYZ(v, n.x, n.y, n.z);
       // Cool, wind-scoured troughs alternate with sunlit ridges.
@@ -89,8 +103,57 @@ function shapeStrip(geometry: THREE.PlaneGeometry, start: number) {
   geometry.computeBoundingSphere();
 }
 
+// Paint the takeoff lane on the same 2 m by 2.5 m grid as the snow. Matching
+// the diagonals as well as the heights keeps it flush on both sides of a seam.
+function takeoffPaint(scene: THREE.Scene) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 384;
+  canvas.height = 768;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#0072dbb8';
+  for (const x of [48, 328]) ctx.fillRect(x, 0, 8, 562);
+  ctx.fillRect(48, 0, 288, 12);
+  for (let i = 0; i < 3; i++) {
+    ctx.translate(0, 145);
+    ctx.fill(new Path2D('M 87 75 L 192 0 L 297 75 V 129 L 192 54 L 87 129 Z'));
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  const geometry = new THREE.PlaneGeometry(1, 1, 12, 16);
+  const paint = new THREE.Mesh(
+    geometry,
+    new THREE.MeshBasicMaterial({
+      map,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    }),
+  );
+  scene.add(paint);
+  let previous: Jump | undefined;
+  return (distance: number, jump?: Jump) => {
+    paint.visible = !!jump && jump.s >= distance && jump.s - distance < sightDistance;
+    if (!jump || !paint.visible) return;
+    paint.position.z = distance - jump.s;
+    if (jump === previous) return;
+    previous = jump;
+    const { position, uv } = geometry.attributes;
+    for (let i = 0; i < position.count; i++) {
+      const x = Math.round(jump.x / 2) * 2 + 12 - 2 * (i % 13);
+      const z = 40 - 2.5 * Math.floor(i / 13);
+      position.setXYZ(i, x, heightAt(x, jump.s - z, jump), z);
+      uv.setXY(i, 0.5 + (x - jump.x) / 20, 1 - z / 40);
+    }
+    position.needsUpdate = uv.needsUpdate = true;
+    geometry.computeBoundingSphere();
+  };
+}
+
 export class Snowfield {
   private strips: ReturnType<typeof makeStrip>[];
+  private paint;
 
   constructor(scene: THREE.Scene) {
     const material = new THREE.MeshLambertMaterial({
@@ -102,17 +165,25 @@ export class Snowfield {
       () => makeStrip(material),
     );
     scene.add(...this.strips);
+    this.paint = takeoffPaint(scene);
   }
 
-  move(distance: number) {
+  move(distance: number, jump?: Jump) {
+    this.paint(distance, jump);
     const first = Math.floor((distance - 12) / length);
     for (let i = first; i < first + this.strips.length; i++) {
       const strip = this.strips[(i + this.strips.length) % this.strips.length];
       const start = i * length;
       strip.visible = start - distance < sightDistance;
-      if (strip.userData.start !== start) {
-        shapeStrip(strip.geometry, start);
+      // Include the half-metre samples used for normals at a strip boundary.
+      const mound = jump && jump.s + backslopeLength >= start - 0.5 &&
+          jump.s - approachLength <= start + length + 0.5
+        ? jump
+        : undefined;
+      if (strip.userData.start !== start || strip.userData.jump !== mound) {
+        shapeStrip(strip.geometry, start, mound);
         strip.userData.start = start;
+        strip.userData.jump = mound;
       }
       strip.position.z = distance - start;
     }
@@ -140,7 +211,7 @@ export function contactShadows(scene: THREE.Scene) {
     polygonOffset: true,
     polygonOffsetFactor: -1,
   });
-  const patches = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), material, maxTrees + giftCount + 1);
+  const patches = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), material, maxTrees + giftCount + 3);
   patches.frustumCulled = false;
   scene.add(patches);
   const matrix = new THREE.Matrix4();
@@ -162,6 +233,7 @@ export function contactShadows(scene: THREE.Scene) {
     }
     for (const tree of run.trees) shadow(tree, 2.65);
     for (const gift of run.gifts) shadow(gift, 1.64);
+    for (const obstacle of run.obstacles) shadow(obstacle, obstacle.kind === 'skier' ? 1.75 : 4.2);
     if (run.snowman) shadow(run.snowman, 1.87);
     patches.instanceMatrix.needsUpdate = true;
   };

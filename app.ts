@@ -7,6 +7,8 @@ import {
   gateHalfWidth,
   gatesPerLevel,
   maxFrameTime,
+  rescueFlight,
+  ringBonus,
   Run,
   sightDistance,
 } from './course.ts';
@@ -83,8 +85,9 @@ soundIcon();
 
 function play(event: Cue, side?: number) {
   if (!muted) audio?.play(event, side);
-  if (event === 'gift' || event === 'level') {
-    cue.textContent = event === 'gift' ? '+10' : `Level ${run.level}`;
+  if (event === 'gift' || event === 'level' || event === 'ring') {
+    cue.textContent = event === 'level' ? `Level ${run.level}` : event === 'ring' ? `+${ringBonus}` : '+10';
+    cue.classList.toggle('gold', event === 'ring');
     cue.classList.remove('pop');
     // Allow successive pickups to retrigger the same animation.
     void cue.offsetWidth;
@@ -114,7 +117,7 @@ function updateHUD() {
 // distance. As the gate fills the view only show a cue if it is off-screen.
 function indicateGate() {
   const gate = run.gates[0];
-  if (!gate || gate.s - run.player.s > sightDistance) {
+  if (!gate || gate.s - run.player.s > sightDistance || (run.flight && run.player.s < run.flight.ringS)) {
     direction.hidden = true;
     return;
   }
@@ -123,6 +126,7 @@ function indicateGate() {
   const outside = Math.abs(dx) > gateHalfWidth + world.viewWidth(ahead) * 0.9;
   direction.hidden = !outside && ahead < 50;
   if (direction.hidden) return;
+  direction.classList.toggle('jump', !!gate.jump);
   const { x, y } = world.projectGate(gate, ahead);
   const side = outside || Math.abs(x) > 0.9;
   const left = side ? (dx < 0 ? 24 : innerWidth - 24) : (1 + x) * innerWidth / 2;
@@ -276,7 +280,13 @@ function animate(now: number) {
       element('failReason').textContent = run.failure;
       void showResults(run.score, run.level, record);
     } else if (!muted) {
-      audio?.ride(run.speed, steering, cameraPitch(run.player.x, run.player.s));
+      audio?.ride(
+        run.speed,
+        steering,
+        cameraPitch(run.player.x, run.player.s),
+        !!run.flight,
+        rescueFlight(run.player),
+      );
     }
   }
   if (state === 'ready' || state === 'riding') elapsed += dt;

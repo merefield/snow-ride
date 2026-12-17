@@ -1,6 +1,7 @@
-import { type Cue, startSpeed } from './course.ts';
+import { type Cue, type rescueFlight, startSpeed } from './course.ts';
+import { rotorLoop, startledCry } from './effects.ts';
 
-// One mix per page. The three continuously running voices share a noise
+// One mix per page. The three ski and wind voices share a noise
 // recording, but read at different offsets/rates so they don't phase together.
 export class SkiAudio {
   private master: GainNode;
@@ -8,6 +9,8 @@ export class SkiAudio {
   private wind;
   private slide;
   private edge;
+  private rotor;
+  private cry;
   private nextUpdate = 0;
 
   constructor(private ctx: BaseAudioContext) {
@@ -30,11 +33,14 @@ export class SkiAudio {
     this.slide = this.bed('bandpass', 1, 1.4);
     this.edge = this.bed('bandpass', 1.13, 3.1);
     this.edge.filter.Q.value = 1.2;
+    this.rotor = this.bed('lowpass', 1, 0, rotorLoop(ctx));
+    this.rotor.filter.frequency.value = 2800;
+    this.cry = startledCry(ctx);
   }
 
-  private bed(type: BiquadFilterType, rate: number, offset: number) {
+  private bed(type: BiquadFilterType, rate: number, offset: number, buffer = this.noise) {
     const source = this.ctx.createBufferSource();
-    source.buffer = this.noise;
+    source.buffer = buffer;
     source.loop = true;
     source.playbackRate.value = rate;
     const filter = this.ctx.createBiquadFilter();
@@ -49,28 +55,45 @@ export class SkiAudio {
   }
 
   mute(muted: boolean) {
+    if (muted) this.coastToStop();
     this.master.gain.setTargetAtTime(muted ? 0 : 0.8, this.ctx.currentTime, 0.012);
   }
 
-  ride(speed: number, steer: number, grade: number) {
+  ride(
+    speed: number,
+    steer: number,
+    grade: number,
+    airborne = false,
+    rescue?: ReturnType<typeof rescueFlight>,
+  ) {
     const t = this.ctx.currentTime;
     if (t < this.nextUpdate) return;
     this.nextUpdate = t + 1 / 40;
     const pace = Math.min(1.8, speed / startSpeed);
     const turn = Math.min(1, Math.abs(steer));
-    const gust = Math.sin(t * 1.4) * 0.09 + Math.sin(t * 0.73) * 0.12 - grade * 2;
+    const gust = Math.sin(t * 1.4) * 0.09 + Math.sin(t * 0.73) * 0.12 - grade * 2 + (airborne ? 0.32 : 0);
     this.wind.filter.frequency.setTargetAtTime(280 + 190 * pace + 230 * gust, t, 0.2);
     this.wind.volume.gain.setTargetAtTime(0.32 * (pace + gust), t, 0.22);
     this.slide.filter.frequency.setTargetAtTime(740 + 540 * pace + 310 * turn, t, 0.09);
-    this.slide.volume.gain.setTargetAtTime(0.075 * pace, t, 0.075);
+    this.slide.volume.gain.setTargetAtTime(airborne ? 0 : 0.075 * pace, t, 0.055);
     this.slide.source.playbackRate.setTargetAtTime(0.82 * pace, t, 0.13);
     this.edge.filter.frequency.setTargetAtTime(1600 + turn * 1080, t, 0.08);
     this.edge.pan.pan.setTargetAtTime(steer * 0.45, t, 0.06);
-    this.edge.volume.gain.setTargetAtTime(0.19 * turn * pace, t, 0.055);
+    this.edge.volume.gain.setTargetAtTime(airborne ? 0 : 0.19 * turn * pace, t, 0.055);
+    if (rescue) {
+      const { dx, ahead, y } = rescue;
+      const distance = Math.hypot(dx, ahead, y);
+      const closeness = Math.max(0, 1 - distance / 210);
+      this.rotor.volume.gain.setTargetAtTime(0.69 * closeness ** 2.5, t, 0.09);
+      this.rotor.pan.pan.setTargetAtTime(dx / distance, t, 0.07);
+      this.rotor.source.playbackRate.setTargetAtTime(1 + 0.125 * ahead / distance, t, 0.1);
+    } else if (this.rotor.volume.gain.value > 0) {
+      this.rotor.volume.gain.setTargetAtTime(0, t, 0.08);
+    }
   }
 
   coastToStop() {
-    for (const voice of [this.slide, this.edge, this.wind]) {
+    for (const voice of [this.slide, this.edge, this.wind, this.rotor]) {
       voice.volume.gain.setTargetAtTime(0, this.ctx.currentTime, 0.07);
     }
     this.nextUpdate = 0;
@@ -119,6 +142,65 @@ export class SkiAudio {
   play(cue: Cue, side = 0) {
     const t = this.ctx.currentTime;
     switch (cue) {
+      case 'launch':
+        this.rush(t, 450, 5400, 0.55, 0.095, 0.71);
+        this.note(t + 0.055, 587.33, 0.115, 0.48);
+        this.note(t + 0.13, 880, 0.1, 0.58);
+        break;
+      case 'ring':
+        this.note(t, 1174.66, 0.15, 0.58);
+        this.note(t + 0.064, 1479.98, 0.13, 0.68);
+        this.note(t + 0.118, 1760, 0.11, 0.85);
+        break;
+      case 'land': {
+        const impact = this.ctx.createOscillator();
+        impact.frequency.setValueAtTime(108, t);
+        impact.frequency.exponentialRampToValueAtTime(56, t + 0.12);
+        impact.connect(this.envelope(0.17, t, 0.008, 0.25));
+        impact.start(t);
+        impact.stop(t + 0.25);
+        this.rush(t, 2600, 630, 0.32, 0.032, 0.43);
+        this.rush(t + 0.04, 2300, 1050, 0.28, 0.078, 0.5);
+        break;
+      }
+      case 'scream': {
+        const voice = this.ctx.createBufferSource();
+        voice.buffer = this.cry;
+        voice.playbackRate.value = 0.95 + 0.08 * Math.random();
+        const pan = this.ctx.createStereoPanner();
+        pan.pan.value = side * 0.68;
+        const gain = this.ctx.createGain();
+        gain.gain.value = 0.22;
+        voice.connect(pan).connect(gain).connect(this.master);
+        voice.start(t);
+        break;
+      }
+      case 'horn': {
+        const pan = this.ctx.createStereoPanner();
+        pan.pan.value = side * 0.68;
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = 1510;
+        filter.connect(pan).connect(this.master);
+        for (const at of [t, t + 0.19]) {
+          const volume = this.ctx.createGain();
+          volume.gain.setValueAtTime(0, at);
+          volume.gain.linearRampToValueAtTime(0.105, at + 0.018);
+          volume.gain.setValueAtTime(0.105, at + 0.103);
+          volume.gain.exponentialRampToValueAtTime(0.0001, at + 0.26);
+          volume.connect(filter);
+          for (const hz of [294, 372]) {
+            const horn = this.ctx.createOscillator();
+            horn.type = 'sawtooth';
+            horn.frequency.setValueAtTime(hz, at);
+            horn.frequency.linearRampToValueAtTime(hz * 0.97, at + 0.26);
+            horn.connect(volume);
+            horn.start(at);
+            horn.stop(at + 0.26);
+          }
+        }
+        break;
+      }
       case 'pass':
         this.rush(t, 2100, 160, 0.34 * (1 - Math.abs(side) * 0.72), 0.1, 0.57, side);
         break;

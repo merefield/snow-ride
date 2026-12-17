@@ -1,4 +1,5 @@
 import THREE from './deps_client.ts';
+import { patrolStation } from './chalet.ts';
 import {
   cameraPitch,
   eyeHeight,
@@ -9,11 +10,15 @@ import {
   maxFrameTime,
   type Run,
   sightDistance,
+  skiHeight,
+  takeoffHeight,
 } from './course.ts';
-import { courseMarkers, fencing, giftSparkles, skis } from './equipment.ts';
+import { courseMarkers, fencing, goldenHoop, rewardSparkles, skis } from './equipment.ts';
 import { gift, snowman } from './models.ts';
 import { grove } from './forest.ts';
 import { lift } from './lift.ts';
+import { trailObstacles } from './obstacles.ts';
+import { rescueHelicopter } from './rescue.ts';
 import { contactShadows, snowfall, Snowfield } from './snow.ts';
 
 const sunlight = new THREE.Vector3(64, 78, -112);
@@ -38,10 +43,14 @@ export class World {
   private gifts = new THREE.InstancedMesh(gift(), this.painted, giftCount);
   private giftPose = new THREE.Object3D();
   private snowman = new THREE.Mesh(snowman(), this.painted);
-  private glints = giftSparkles(this.scene);
+  private glints = rewardSparkles(this.scene);
   private markers = courseMarkers(this.scene, this.painted);
+  private hoop = goldenHoop(this.scene);
   private fences = fencing(this.scene, this.painted);
   private lift = lift(this.scene, this.painted);
+  private obstacles = trailObstacles(this.scene, this.painted);
+  private helicopter = rescueHelicopter(this.scene, this.painted);
+  private station = patrolStation(this.scene, this.painted);
   private skis = skis(this.scene);
   private lean = 0;
   private frameCount = 0;
@@ -127,8 +136,8 @@ export class World {
     return distance * this.camera.aspect * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
   }
 
-  projectGate({ x, s }: Gate, ahead: number) {
-    return this.target.set(x, heightAt(x, s) + flagHeight + 0.9, -ahead).project(this.camera);
+  projectGate({ x, s, jump }: Gate, ahead: number) {
+    return this.target.set(x, heightAt(x, s, jump) + flagHeight + 0.9, -ahead).project(this.camera);
   }
 
   reset() {
@@ -157,20 +166,38 @@ export class World {
     // Frame the accident from just up the run instead of freezing the
     // results screen inside a branch or trunk after a long frame.
     const s = run.player.s - (run.failure ? 6 + maxFrameTime * run.speed : 0);
-    this.lean = THREE.MathUtils.damp(this.lean, steering, 8, dt);
-    camera.position.set(x, heightAt(x, s) + eyeHeight, 0);
-    camera.rotation.set(cameraPitch(x, s) - 0.088, -0.035 * this.lean, -0.028 * this.lean, 'YXZ');
+    const { jump, flight } = run;
+    const landing = Math.max(0, 1 - (run.time - run.landedAt) / 0.36);
+    const t = flight ? (s - flight.s) / flight.length : 0;
+    const pitch = flight
+      ? 0.06 * (1 - t) ** 2 - 0.118 * Math.sin(t * Math.PI)
+      : 0.06 * (jump?.rise(x, s) ?? 0) / takeoffHeight;
+    this.lean = THREE.MathUtils.damp(this.lean, steering * (flight ? 0.3 : 1), 8, dt);
+    camera.position.set(x, skiHeight(x, s, jump) + eyeHeight - 0.19 * Math.sin(landing * Math.PI), 0);
+    camera.rotation.set(cameraPitch(x, s) - 0.088 + pitch, -0.035 * this.lean, -0.028 * this.lean, 'YXZ');
     sky.position.set(x * 0.98, camera.position.y + sky.scale.y * 0.215, -450);
     this.placeSun(x, s);
-    this.snow.move(s);
+    this.snow.move(s, jump);
     this.contacts(run, s);
     this.flakes(camera, s, time, renderer.domElement.height);
-    this.trees(run.trees, s, camera);
+    const station = this.station(s, time);
+    this.trees(run.trees, s, camera, station);
     this.fences(s);
     this.lift(s, time);
+    this.helicopter(run.player, time);
+    this.obstacles(run.obstacles, x, s, time);
     this.markers(run.gates, s, time, this.viewWidth(1));
-    this.skis(x, s, this.lean, this.viewWidth(1) / camera.aspect, time, renderer.domElement.height);
-    this.glints(run.gifts, s, time);
+    this.hoop(s, time, jump);
+    this.skis(
+      run,
+      s,
+      this.lean,
+      this.viewWidth(1) / camera.aspect,
+      time,
+      renderer.domElement.height,
+      landing,
+    );
+    this.glints(run, s, time);
     gifts.count = 0;
     for (const p of run.gifts) {
       if (p.s < s - 2 || p.s - s > sightDistance) continue;

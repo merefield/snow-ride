@@ -67,7 +67,7 @@ export function grove(
   renderer.domElement.addEventListener('webglcontextrestored', bake);
 
   const matrix = new THREE.Matrix4();
-  return (pines: Point[], distance: number, view: THREE.PerspectiveCamera) => {
+  return (pines: Point[], distance: number, view: THREE.PerspectiveCamera, station?: Point) => {
     for (const { near, far } of trees) near.count = far.count = 0;
     const spread = 1.18 * view.aspect * Math.tan(THREE.MathUtils.degToRad(view.fov / 2));
     function plant(i: number, x: number, s: number, size: number) {
@@ -86,6 +86,7 @@ export function grove(
     pines.forEach(({ x, s }, i) => plant(i, x, s, sizes[i]));
     border.forEach((tree, i) => {
       const s = tree.s + period * Math.ceil((distance - 16 - tree.s) / period);
+      if (station && Math.abs(tree.x - station.x) < 18 && s > station.s - 44 && s < station.s + 19) return;
       plant(i, tree.x, s, tree.size);
     });
     for (const { near, far } of trees) {
