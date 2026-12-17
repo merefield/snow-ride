@@ -2,23 +2,89 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="X-UA-Compatible" content="IE=edge">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta property="og:image" content="/snow-ride.png">
-  <meta name="description" content="Snowride: a rush for points through the wintery forest! by merefield">
+  <meta name="description" content="Race through a snowy alpine forest, collect gifts and ski through every gate. Snow Ride by merefield.">
   <title>Snow Ride</title>
+  <link rel="icon" href="assets/mark.svg">
+  <link rel="preload" href="assets/alps.webp" as="image" crossorigin="anonymous">
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
-  <div id="view3d"></div>
-  <div id="score">Score: 0</div>
-  <div id="highScore">High Score: 0</div>
-  <div id="level">Level: 1</div>
-  <div id="gameOver" class="hidden">
-    <div>Game Over</div>
-    <div id="failReason"></div>
-    <button id="restartButton">Restart</button>
+<body data-state="loading">
+  <div id="view3d" aria-hidden="true"></div>
+  <header>
+    <div class="stats">
+      <div id="scorePanel" class="stat"><span>Score</span><strong id="score">0</strong></div>
+      <div class="stat best" aria-label="High score">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="none" stroke="currentColor" stroke-width="2" d="M7 5H2C2 10 4 12 9 13M17 5H22C22 10 20 12 15 13M12 14V21"/>
+          <path fill="currentColor" d="M5 2H19L18 9Q17 16 12 16Q7 16 6 9ZM8 19H16L18 22H6Z"/>
+        </svg>
+        <span>Best</span><strong id="highScore">0</strong>
+      </div>
+    </div>
+    <div id="levelPanel" class="stat">
+      <span>Level</span><strong id="level">1</strong>
+      <div id="progress" aria-label="Gates passed"></div>
+    </div>
+    <div class="tools">
+      <button class="icon" id="soundButton" aria-label="Mute sound" title="Mute sound (M)">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="currentColor" d="M2 8H6L12 3V21L6 16H2Z"/>
+          <g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+            <path class="on" d="M15 8Q19 12 15 16M18 5Q25 12 18 19"/>
+            <path class="off" d="M16 9L22 15M22 9L16 15"/>
+          </g>
+        </svg>
+      </button>
+      <button class="icon" id="pauseButton" aria-label="Pause" title="Pause (P)">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <rect x="5" y="3" width="5" height="18" rx="1"/><rect x="14" y="3" width="5" height="18" rx="1"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+  <main id="start">
+    <img id="splash" src="assets/alps.webp" crossorigin="anonymous" alt="">
+    <h1><img src="assets/logo.svg" alt="Snow Ride" width="624" height="132"></h1>
+    <div id="loading" role="status">
+      <span id="loadMessage">Loading the mountain…</span>
+      <noscript>Enable JavaScript to play Snow Ride.</noscript>
+    </div>
+    <div class="launch">
+      <button id="startButton" class="action">
+        <svg viewBox="0 0 20 22" fill="currentColor" aria-hidden="true"><path d="M2 2Q2 0 4 1L18 10Q20 11 18 12L4 21Q2 22 2 20Z"/></svg>
+        Start run
+      </button>
+      <div class="hint keyboard">Steer with <kbd>←</kbd><kbd>→</kbd> or <kbd>A</kbd><kbd>D</kbd></div>
+      <div class="hint touch">Hold either side to steer</div>
+    </div>
+  </main>
+  <div id="cue" role="status"></div>
+  <div id="direction" hidden aria-hidden="true">
+    <svg viewBox="0 0 40 26">
+      <path fill="#ff3925" stroke="white" stroke-width="3" stroke-linejoin="round" d="M3 2L20 10 37 2V14L20 24 3 14Z"/>
+    </svg>
   </div>
-  <script type="module" src="/bundle.js"></script>
+  <section id="pause" class="overlay" aria-label="Paused">
+    <h2>Paused</h2>
+    <button class="action" id="resumeButton">Resume</button>
+  </section>
+  <section id="gameOver" class="overlay" aria-label="Game over">
+    <div class="results">
+      <div>
+        <h2>Game over</h2>
+        <div id="failReason"></div>
+        <div class="summary">
+          <div>Score <strong id="finalScore"></strong></div>
+          <div>Level <strong id="finalLevel"></strong></div>
+        </div>
+        <button id="restartButton" class="action">Restart</button>
+        <a id="shareLink" hidden target="_blank" rel="noopener"></a>
+      </div>
+      <div id="highScoresBoard"></div>
+    </div>
+  </section>
+  <script type="module" src="/bundle.js" onerror="document.getElementById('loadMessage').textContent = 'Could not load the game. Check your connection and reload.'"></script>
 </body>
 </html>
