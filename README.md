@@ -1,29 +1,39 @@
-# Forest Runner
+# Snow Ride
 
-## Game Description
+![Snow Ride, looking down the course from the starting flags](snow-ride.png)
 
-A fast-paced 3D endless runner game built with Three.js. Navigate through a forest and avoid trees while collecting red boxes for bonus points.
+Ski through a rolling alpine forest in this first-person Three.js game. Steer between the red flags, avoid trees and snowmen, and collect presents. Every second is worth one point. Each present adds ten. Clear five race gates to level up, pick up speed and face more trees.
 
-## How to Play
+## Controls
 
-Use arrow keys (⟵/⟶ or A/D) or a connected game-pad’s left analogue stick to move left or right. On mobile, tap the left or right half of the screen. Survive as long as possible without colliding with trees. Collect red boxes for extra points.
+| Action | Controls |
+| --- | --- |
+| Start, resume or restart | On-screen button, Space, Enter or gamepad A |
+| Steer | Left/right arrows, A/D, left analogue stick or hold either side of the screen |
+| Pause or resume | Pause/resume button, P or Escape |
+| Toggle sound | Speaker button or M |
 
-## Running Locally
+The red marker points to the next gate. The first pair of flags marks the start. The game pauses if you leave the tab. Your best score and sound preference are saved in the browser when storage is available.
 
-### Using Deno + Denon
+## Run locally
 
-1. Install [Deno](https://deno.land/) and [Denon](https://github.com/denoland/denon):
+From the project directory, run the server with [Deno](https://deno.land/).
 
-       npm install -g denon
+```sh
+deno run --allow-net --allow-read --allow-env --allow-write --allow-run server.ts
+```
 
-2. Start the server:
+Open [localhost:8000](http://localhost:8000) in a WebGL 2 browser. The server builds the client bundle with esbuild. The browser loads Three.js from jsDelivr. With [Denon](https://github.com/denoland/denon) installed, `denon start` also restarts the server on source changes.
 
-       denon start
+No configuration is required to play. The optional `URL` environment variable sets the link shown for a new personal best. Setting `HIGH_SCORES_TOKEN` enables submissions to the top three in `high-scores.yml`. Both values can also be set in a local `.env`.
 
-   Or, without Denon (using Deno directly):
+**Leaderboard caveat** — the browser receives the configured token and submits its own score. Use a game-specific value and treat leaderboard entries as unverified.
 
-       deno run --allow-net --allow-read --allow-env --allow-write --allow-run server.ts
+## Development
 
-3. Open http://localhost:8000 in your browser.
+The course, camera and scenery share the height function in `course.ts`. The alpine panorama is original generated artwork stored in `assets/alps.webp`. Three.js builds the models and snow surface locally. Web Audio synthesises the wind, skis and event sounds after a user gesture.
 
-Alternatively, serve the directory over HTTP and open `index.html` directly.
+```sh
+deno test course_test.ts
+deno check app.ts
+```

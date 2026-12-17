@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="624" height="132" viewBox="0 0 624 132" role="img" aria-label="Snow Ride">
+  <defs>
+    <linearGradient id="ice" x2="0" y2="1">
+      <stop stop-color="#fff"/><stop offset=".55" stop-color="#fff"/><stop offset="1" stop-color="#c4eaff"/>
+    </linearGradient>
+    <linearGradient id="poppy" x2=".1" y2="1">
+      <stop stop-color="#ff6041"/><stop offset=".58" stop-color="#ff3926"/><stop offset="1" stop-color="#ec1f2c"/>
+    </linearGradient>
+    <path id="snow" fill-rule="evenodd" d="M13 0H61V18H22V31H49L62 43V67L49 80H0V62H40V49H13L0 37V13Z
+      M70 80V0H92L115 41V0H136V80H114L91 40V80Z
+      M158 0H199L212 13V67L199 80H158L145 67V13ZM167 18V62H190V18Z
+      M219 0H241L246 46L258 9H276L286 46L293 0H315L300 80H277L267 44L256 80H233Z"/>
+    <path id="ride" fill-rule="evenodd" d="M338 80V0H391L404 13V42L392 53L408 80H383L370 56H360V80ZM360 18V38H382V18Z
+      M414 0H437V80H414Z
+      M447 0H497L514 17V63L497 80H447ZM469 18V62H488L492 58V22L488 18Z
+      M523 0H582V18H545V31H576V48H545V62H582V80H523Z"/>
+    <g id="title"><use xlink:href="#snow"/><use xlink:href="#ride"/></g>
+  </defs>
+  <g transform="translate(30 20) skewX(-11)" stroke-linejoin="round">
+    <use xlink:href="#title" stroke="#fff" stroke-width="24" transform="translate(0 8)"/>
+    <use xlink:href="#title" stroke="#fff" stroke-width="24"/>
+    <use xlink:href="#title" stroke="#0a253e" stroke-width="18" transform="translate(0 8)"/>
+    <use xlink:href="#title" stroke="#0d304e" stroke-width="18"/>
+    <use xlink:href="#snow" fill="url(#ice)"/>
+    <use xlink:href="#ride" fill="url(#poppy)"/>
+  </g>
+</svg>

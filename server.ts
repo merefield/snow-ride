@@ -15,7 +15,33 @@ try {
     Deno.env.set(key, val);
   }
 } catch (err) {
-  console.error('Failed to load .env file:', err);
+  if (!(err instanceof Deno.errors.NotFound)) console.error('Failed to load .env file:', err);
+}
+
+// Only the game and its public assets belong on the static file route.
+// The project root also contains private configuration and score storage.
+const publicFiles = new Set(['/index.html', '/style.css', '/snow-ride.png']);
+
+type Score = { name: string; score: number; level: number };
+
+function scoreEntry(value: unknown, defaultLevel?: number): Score | undefined {
+  if (!value || typeof value !== 'object') return;
+  const { name, score, level = defaultLevel } = value as Partial<Score>;
+  if (typeof name === 'string' && typeof score === 'number' && typeof level === 'number') {
+    return { name, score, level };
+  }
+}
+
+async function readScores(): Promise<Score[]> {
+  try {
+    const rows = parse(await Deno.readTextFile('high-scores.yml'));
+    // Older saved scores have no level field.
+    if (!Array.isArray(rows)) return [];
+    return rows.map(row => scoreEntry(row, 1)).filter((entry): entry is Score => !!entry);
+  } catch (error) {
+    if (error instanceof Deno.errors.NotFound) return [];
+    throw error;
+  }
 }
 
 console.log("Server running on http://localhost:8000");
@@ -25,16 +51,7 @@ serve(async (req) => {
   // High-scores API: fetch top 3 via GET, submit new via POST
   if (path === "/api/high-scores") {
     if (req.method === "GET") {
-      // Ensure level field exists (default to 1)
-      let scores: Array<any> = [];
-      try {
-        const yml = await Deno.readTextFile("high-scores.yml");
-        const parsed = parse(yml);
-        if (Array.isArray(parsed)) scores = parsed as any;
-      } catch {}
-      scores = scores.map((s: any) => ({ name: s.name, score: s.score, level: typeof s.level === 'number' ? s.level : 1 }));
-      console.log("[DEBUG] server: GET /api/high-scores, returning scores with levels:", JSON.stringify(scores));
-      return new Response(JSON.stringify(scores), { status: 200, headers: { "Content-Type": "application/json" } });
+      return Response.json(await readScores());
     }
     if (req.method === "POST") {
       // Require valid API key for write access
@@ -43,21 +60,16 @@ serve(async (req) => {
       if (!expectedKey || apiKey !== expectedKey) {
         return new Response('Unauthorized', { status: 401 });
       }
-      let payload: any;
-      try { payload = await req.json(); } catch { return new Response("Invalid JSON", { status: 400 }); }
-      console.log("[DEBUG] server: received POST /api/high-scores with payload:", JSON.stringify(payload));
-      const { name, score, level } = payload;
-      if (typeof name !== "string" || typeof score !== "number" || typeof level !== "number") {
-        return new Response("Invalid data", { status: 400 });
-      }
-      // Load existing top scores
-      let scores: Array<any> = [];
+      let entry: Score | undefined;
       try {
-        const yml = await Deno.readTextFile("high-scores.yml");
-        const parsed = parse(yml);
-        if (Array.isArray(parsed)) scores = parsed as any;
-      } catch {}
-      console.log("[DEBUG] server: existing high-scores before update:", JSON.stringify(scores));
+        entry = scoreEntry(await req.json());
+      } catch {
+        return new Response("Invalid JSON", { status: 400 });
+      }
+      if (!entry) return new Response("Invalid data", { status: 400 });
+      const { name, score, level } = entry;
+      // Load existing top scores
+      let scores = await readScores();
       // Update or insert player's score and level
       const existingIndex = scores.findIndex(s => s.name === name);
       if (existingIndex >= 0) {
@@ -74,13 +86,14 @@ serve(async (req) => {
       scores = scores.slice(0, 3);
       // Persist updated high-scores
       try {
-        console.log("[DEBUG] server: persisting updated high-scores with data:", JSON.stringify(scores));
-        await Deno.writeTextFile("high-scores.yml", stringify(scores as unknown as Record<string, unknown>[]));
-        console.log("[DEBUG] server: successfully wrote high-scores.yml");
+        // std@0.171 accepts YAML sequences but types the root as a mapping.
+        const yaml = stringify(scores as unknown as Record<string, unknown>);
+        await Deno.writeTextFile("high-scores.yml", yaml);
       } catch (err) {
         console.error("Failed to write high-scores.yml:", err);
+        return new Response("Could not save score", { status: 500 });
       }
-      return new Response(JSON.stringify(scores), { status: 200, headers: { "Content-Type": "application/json" } });
+      return Response.json(scores);
     }
     return new Response("Method Not Allowed", { status: 405 });
   }
@@ -116,6 +129,9 @@ serve(async (req) => {
       console.error("Bundling error:", err);
       return new Response("Internal Server Error", { status: 500 });
     }
+  }
+  if (!publicFiles.has(path) && !path.startsWith('/assets/')) {
+    return new Response("Not Found", { status: 404 });
   }
   try {
     const filePath = `.${path}`;
