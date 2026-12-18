@@ -1,5 +1,5 @@
 import { type Cue, type rescueFlight, startSpeed } from './course.ts';
-import { rotorLoop, startledCry } from './effects.ts';
+import { animalCall, rotorLoop, startledCry } from './effects.ts';
 
 // One mix per page. The three ski and wind voices share a noise
 // recording, but read at different offsets/rates so they don't phase together.
@@ -10,7 +10,7 @@ export class SkiAudio {
   private slide;
   private edge;
   private rotor;
-  private cry;
+  private calls;
   private nextUpdate = 0;
 
   constructor(private ctx: BaseAudioContext) {
@@ -35,7 +35,11 @@ export class SkiAudio {
     this.edge.filter.Q.value = 1.2;
     this.rotor = this.bed('lowpass', 1, 0, rotorLoop(ctx));
     this.rotor.filter.frequency.value = 2800;
-    this.cry = startledCry(ctx);
+    this.calls = {
+      scream: { buffer: startledCry(ctx), level: 0.22 },
+      bark: { buffer: animalCall(ctx, 'bark'), level: 0.26 },
+      snort: { buffer: animalCall(ctx, 'snort'), level: 0.31 },
+    };
   }
 
   private bed(type: BiquadFilterType, rate: number, offset: number, buffer = this.noise) {
@@ -139,7 +143,7 @@ export class SkiAudio {
     source.stop(t + length);
   }
 
-  play(cue: Cue, side = 0) {
+  play(cue: Cue, side = 0, force = 1) {
     const t = this.ctx.currentTime;
     switch (cue) {
       case 'launch':
@@ -154,28 +158,38 @@ export class SkiAudio {
         break;
       case 'land': {
         // The skis slap down together, then powder fans out past each ear.
+        const spread = Math.sqrt(force);
+        const duration = 0.39 * spread;
         const impact = this.ctx.createOscillator();
         impact.frequency.setValueAtTime(145, t);
-        impact.frequency.exponentialRampToValueAtTime(67, t + 0.06);
-        impact.frequency.exponentialRampToValueAtTime(48, t + 0.22);
-        impact.connect(this.envelope(0.24, t, 0.006, 0.39));
+        impact.frequency.exponentialRampToValueAtTime(67 / spread, t + 0.06);
+        impact.frequency.exponentialRampToValueAtTime(48 / spread, t + 0.22 * spread);
+        impact.connect(this.envelope(0.24 * force, t, 0.006, duration));
         impact.start(t);
-        impact.stop(t + 0.39);
-        this.rush(t, 4600, 580, 0.45, 0.012, 0.34);
-        this.rush(t + 0.018, 2900, 610, 0.32, 0.069, 0.62, -1);
-        this.rush(t + 0.027, 2700, 580, 0.32, 0.073, 0.6, 1);
+        impact.stop(t + duration);
+        this.rush(t, 4600, 580, 0.45 * spread, 0.012, 0.34 * spread);
+        this.rush(t + 0.018, 2900, 610, 0.32 * spread, 0.069, 0.62 * spread, -1);
+        this.rush(t + 0.027, 2700, 580, 0.32 * spread, 0.073, 0.6 * spread, 1);
         break;
       }
+      case 'bark':
+      case 'snort':
       case 'scream': {
+        const call = this.calls[cue];
         const voice = this.ctx.createBufferSource();
-        voice.buffer = this.cry;
-        voice.playbackRate.value = 0.95 + 0.08 * Math.random();
+        voice.buffer = call.buffer;
+        voice.playbackRate.value = cue === 'bark' ? 0.91 + 0.2 * Math.random() : 0.95 + 0.08 * Math.random();
         const pan = this.ctx.createStereoPanner();
-        pan.pan.value = side * 0.68;
+        pan.pan.value = side * (cue === 'bark' ? 0.84 : 0.68);
         const gain = this.ctx.createGain();
-        gain.gain.value = 0.22;
+        gain.gain.value = call.level;
         voice.connect(pan).connect(gain).connect(this.master);
         voice.start(t);
+        // The small bell on the reindeer's collar swings as its head lifts.
+        if (cue === 'snort') {
+          this.note(t + 0.09, 1790, 0.028, 0.37);
+          this.note(t + 0.19, 2048, 0.021, 0.32);
+        }
         break;
       }
       case 'horn': {

@@ -47,12 +47,12 @@ export class GamepadControls {
     return Math.sign(x) * (Math.abs(x) - deadZone) / (1 - deadZone) * 1.25;
   }
 
-  async land() {
+  async land(force = 1) {
     try {
       await this.pad?.vibrationActuator?.playEffect?.('dual-rumble', {
-        duration: 115,
-        strongMagnitude: 0.48,
-        weakMagnitude: 0.23,
+        duration: Math.round(115 * force),
+        strongMagnitude: 0.48 * force,
+        weakMagnitude: 0.23 * force,
       });
     } catch {
       // Some drivers expose an actuator but reject vibration requests.

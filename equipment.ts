@@ -47,13 +47,16 @@ function mountain(ctx: CanvasRenderingContext2D, x: number, y: number, size: num
   ctx.restore();
 }
 
-function flagMaterial(jump = false) {
+function flagMaterial(kind: 'race' | 'jump' | 'high') {
+  const jump = kind !== 'race';
   const map = paint(256, 512, (ctx) => {
     const gradient = ctx.createLinearGradient(0, 0, 256, 40);
-    gradient.addColorStop(0, jump ? '#0553bb' : '#d71629');
-    gradient.addColorStop(0.24, jump ? '#009afc' : '#ff3921');
-    gradient.addColorStop(0.67, jump ? '#0272e4' : '#f71b23');
-    gradient.addColorStop(1, jump ? '#00a7f5' : '#ff4526');
+    const colors = {
+      race: ['#d71629', '#ff3921', '#f71b23', '#ff4526'],
+      jump: ['#0553bb', '#009afc', '#0272e4', '#00a7f5'],
+      high: ['#5723b9', '#a244ff', '#7419e4', '#bd40fa'],
+    }[kind];
+    [0, 0.24, 0.67, 1].forEach((stop, i) => gradient.addColorStop(stop, colors[i]));
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, 256, 512);
     ctx.fillStyle = navy;
@@ -63,7 +66,15 @@ function flagMaterial(jump = false) {
     mountain(ctx, 118, 51, 58);
     // Right-hand banner faces in. The left banner uses the mirrored artwork.
     ctx.fillStyle = white;
-    if (jump) {
+    if (kind === 'high') {
+      ctx.save();
+      for (let i = 0; i < 3; i++) {
+        ctx.fillStyle = i === 0 ? '#ffdc26' : white;
+        ctx.fill(new Path2D('M37 226L128 157L219 226V273L128 204L37 273Z'));
+        ctx.translate(0, 73);
+      }
+      ctx.restore();
+    } else if (jump) {
       ctx.fill(
         new Path2D('M40 254L128 169L216 254V317L128 234L40 317Z M40 355L128 270L216 355V418L128 335L40 418Z'),
       );
@@ -127,8 +138,9 @@ function flag(material: THREE.Material, side: number) {
 
 export function courseMarkers(scene: THREE.Scene, painted: THREE.Material) {
   const poleShape = gatePole(flagHeight);
-  const cloth = flagMaterial();
-  const jumpCloth = flagMaterial(true);
+  const cloth = flagMaterial('race');
+  const jumpCloth = flagMaterial('jump');
+  const highCloth = flagMaterial('high');
   const signs = [signMaterial('Merefield Technology'), signMaterial('https://merefield.tech')];
   const markers = Array.from({ length: Math.ceil(sightDistance / gateSpacing) }, () => {
     const group = new THREE.Group();
@@ -162,7 +174,7 @@ export function courseMarkers(scene: THREE.Scene, painted: THREE.Material) {
       for (const { support, panel, side } of sides) {
         const offset = side * gateHalfWidth;
         support.position.set(offset, heightAt(gate.x + offset, gate.s, gate.jump), 0);
-        panel.material = gate.jump ? jumpCloth : cloth;
+        panel.material = gate.jump?.high ? highCloth : gate.jump ? jumpCloth : cloth;
         panel.rotation.y = 0.083 * Math.sin(time * 2.8 + side);
       }
       banner.visible = gate.number > 0 && gate.number % gatesPerLevel === 0;
@@ -294,10 +306,17 @@ function spray() {
   const material = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { lean: { value: 0 }, time: { value: 0 }, resolution: { value: 0 }, landing: { value: 0 } },
+    uniforms: {
+      lean: { value: 0 },
+      time: { value: 0 },
+      resolution: { value: 0 },
+      landing: { value: 0 },
+      force: { value: 1 },
+    },
     vertexShader: `
       uniform float lean;
       uniform float landing;
+      uniform float force;
       uniform float time;
       uniform float resolution;
       varying vec4 color;
@@ -310,14 +329,14 @@ function spray() {
           vec3 seed = fract(position + max(0.,side)*vec3(.44,.78,.23));
           float t = clamp((landing - .24*seed.x*seed.x) / (.44+.32*seed.z), 0., 1.);
           float arc = 4.*t*(1.-t);
-          float power = 1.-.36*seed.x;
+          float power = (1.-.36*seed.x)*sqrt(force);
           vec3 p = vec3(side*(.12+t*power*(.54+2.8*seed.y)),
                         .06+arc*power*(.46+1.48*seed.z),
                         -2.94+t*(.7+1.05*seed.y));
           gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.);
           softness = gl_VertexID % 3 == 0 ? 1. : 0.;
           float size = mix(.003+.008*seed.x, .082+.15*t, softness);
-          gl_PointSize = clamp(resolution*size, 1.6, 128.);
+          gl_PointSize = clamp(resolution*size*sqrt(force), 1.6, 144.);
           float alpha = smoothstep(0.,.09,t)*(1.-smoothstep(.32,.94,t));
           vec3 tint = mix(vec3(.68,.81,.95), vec3(1.), smoothstep(.05,.7,seed.z));
           color = vec4(tint, alpha*mix(.98,.46,softness));
@@ -373,6 +392,7 @@ export function skis(scene: THREE.Scene) {
     const { uniforms } = plume.material;
     uniforms.lean.value = flight ? 0 : lean;
     uniforms.landing.value = landing;
+    uniforms.force.value = run.landingForce;
     uniforms.time.value = time;
     uniforms.resolution.value = resolution;
     const scale = Math.min(1, 0.72 / (tangent + 0.095));

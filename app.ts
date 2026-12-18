@@ -85,8 +85,8 @@ function toggleSound() {
 soundIcon();
 
 function play(event: Cue, side?: number) {
-  if (!muted) audio?.play(event, side);
-  if (event === 'land' && !world.reducedMotion.matches) void gamepads.land();
+  if (!muted) audio?.play(event, side, run.landingForce);
+  if (event === 'land' && !world.reducedMotion.matches) void gamepads.land(run.landingForce);
   if (event === 'gift' || event === 'level' || event === 'ring') {
     cue.textContent = event === 'level' ? `Level ${run.level}` : event === 'ring' ? `+${ringBonus}` : '+10';
     cue.classList.toggle('gold', event === 'ring');
@@ -129,6 +129,7 @@ function indicateGate() {
   direction.hidden = !outside && ahead < 50;
   if (direction.hidden) return;
   direction.classList.toggle('jump', !!gate.jump);
+  direction.classList.toggle('high', !!gate.jump?.high);
   const { x, y } = world.projectGate(gate, ahead);
   const side = outside || Math.abs(x) > 0.9;
   const left = side ? (dx < 0 ? 24 : innerWidth - 24) : (1 + x) * innerWidth / 2;

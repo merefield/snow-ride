@@ -12,7 +12,6 @@ import {
   type Run,
   sightDistance,
   skiHeight,
-  takeoffHeight,
 } from './course.ts';
 import { courseMarkers, fencing, goldenHoop, rewardSparkles, skis } from './equipment.ts';
 import { gift, snowman } from './models.ts';
@@ -171,11 +170,14 @@ export class World {
     const s = run.player.s - (run.failure ? 6 + maxFrameTime * run.speed : 0);
     const { jump, flight } = run;
     const reduced = this.reducedMotion.matches;
-    const dip = reduced ? 0 : landingDip(run.time - run.landedAt);
+    const dip = reduced ? 0 : landingDip(run.time - run.landedAt, run.landingForce);
     const t = flight ? (s - flight.s) / flight.length : 0;
+    const launchPitch = jump?.high ? 0.1 : 0.06;
     const pitch = flight
-      ? 0.06 * (1 - t) ** 2 - 0.118 * Math.sin(t * Math.PI)
-      : 0.06 * (jump?.rise(x, s) ?? 0) / takeoffHeight;
+      ? launchPitch * (1 - t) ** 2 - (flight.high ? 0.155 : 0.118) * Math.sin(t * Math.PI)
+      : jump
+      ? launchPitch * jump.rise(x, s) / jump.lip
+      : 0;
     this.lean = THREE.MathUtils.damp(this.lean, steering * (flight ? 0.3 : 1), 8, dt);
     // Follow the skis' smoothed lean, including the extra 25% at full stick.
     const bank = reduced ? 0 : -turnBank * this.lean;
@@ -191,7 +193,7 @@ export class World {
     this.fences(s);
     this.lift(s, time);
     this.helicopter(run.player, time);
-    this.obstacles(run.obstacles, x, s, time);
+    this.obstacles(run, s);
     this.markers(run.gates, s, time, this.viewWidth(1));
     this.hoop(s, time, jump);
     this.skis(

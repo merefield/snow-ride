@@ -4,9 +4,11 @@
 
 Ski through a rolling alpine forest in this first-person Three.js game. Steer between the flags, dodge obstacles and collect presents. Every second is worth one point. Each present adds ten. Clear five race gates to level up, pick up speed and face more trees.
 
-**Blue gates** sit on a mogul. Line up with the painted arrows before takeoff. You have 22% of your usual steering in the air and full control as soon as you land. Fly through the gold hoop for 15 extra points. Missing the hoop is fine, but missing either colour of gate ends the run.
+**Blue gates** launch you off a mogul. Look for **purple flags with three chevrons** on the rarer high jumps. They give you more airtime and a heavier landing. Line up with the painted arrows before takeoff. You have 22% of your usual steering in the air and full control as soon as you land. Fly through the gold hoop for 15 extra points. Missing the hoop is fine, but missing any gate ends the run.
 
-Watch for trees, snowmen, stopped skiers and parked snow groomers. Ski too close and the skier screams or the groomer sounds its horn. A near miss is harmless. A collision ends the run. Look out for the rescue helicopter and the ski patrol chalet beyond the fence.
+Watch for trees, snowmen, stopped skiers and parked snow groomers. Ski too close and the skier screams or the groomer sounds its horn. A grazing reindeer will raise its head and snort if you pass close to its patch of grass. Listen for barking and watch for a loose dog running across the slope from either side. It keeps running in the same direction, so aim behind it. A near miss is harmless. A collision ends the run.
+
+Look out for the rescue helicopter and the ski patrol chalet beyond the fence.
 
 ## Controls
 
