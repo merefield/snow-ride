@@ -2,18 +2,18 @@
 
 import { SkiAudio } from './audio.ts';
 import {
-  cameraPitch,
+  bridgeHalfWidth,
   type Cue,
   gateHalfWidth,
   gatesPerLevel,
   maxFrameTime,
-  rescueFlight,
   ringBonus,
   Run,
   sightDistance,
 } from './course.ts';
 import { GamepadControls } from './gamepad.ts';
 import { save, saved, showResults } from './scores.ts';
+import { touchTurn } from './steering.ts';
 import { World } from './world.ts';
 
 const element = (id: string) => document.getElementById(id)!;
@@ -85,7 +85,7 @@ function toggleSound() {
 soundIcon();
 
 function play(event: Cue, side?: number) {
-  if (!muted) audio?.play(event, side, run.landingForce);
+  if (!muted) audio?.play(event, side, run.landingForce, run.speed);
   if (event === 'land' && !world.reducedMotion.matches) void gamepads.land(run.landingForce);
   if (event === 'gift' || event === 'level' || event === 'ring') {
     cue.textContent = event === 'level' ? `Level ${run.level}` : event === 'ring' ? `+${ringBonus}` : '+10';
@@ -125,11 +125,13 @@ function indicateGate() {
   }
   const ahead = gate.s - run.player.s;
   const dx = gate.x - run.player.x;
-  const outside = Math.abs(dx) > gateHalfWidth + world.viewWidth(ahead) * 0.9;
+  const width = gate.jump?.bridge ? bridgeHalfWidth : gateHalfWidth;
+  const outside = Math.abs(dx) > width + world.viewWidth(ahead) * 0.9;
   direction.hidden = !outside && ahead < 50;
   if (direction.hidden) return;
   direction.classList.toggle('jump', !!gate.jump);
   direction.classList.toggle('high', !!gate.jump?.high);
+  direction.classList.toggle('bridge', !!gate.jump?.bridge);
   const { x, y } = world.projectGate(gate, ahead);
   const side = outside || Math.abs(x) > 0.9;
   const left = side ? (dx < 0 ? 24 : innerWidth - 24) : (1 + x) * innerWidth / 2;
@@ -141,8 +143,7 @@ function indicateGate() {
 }
 
 const keys = new Set<string>();
-let pointer: number | undefined;
-let touch = 0;
+const pointers = new Map<number, number>();
 
 function setState(next: State) {
   document.body.dataset.state = state = next;
@@ -152,8 +153,7 @@ function setState(next: State) {
     cue.classList.remove('pop');
     cue.textContent = '';
     keys.clear();
-    pointer = undefined;
-    touch = 0;
+    pointers.clear();
     audio?.coastToStop();
   }
 }
@@ -202,24 +202,23 @@ document.addEventListener('keydown', (event) => {
 });
 document.addEventListener('keyup', (event) => keys.delete(event.key.toLowerCase()));
 
-function readPointer(event: PointerEvent) {
-  if (event.pointerId === pointer) touch = event.clientX < innerWidth / 2 ? -1 : 1;
+function pointerTurn(event: PointerEvent) {
+  if (event.pointerType === 'mouse') return event.clientX < innerWidth / 2 ? -1 : 1;
+  return touchTurn(event.clientX, innerWidth);
 }
 view.addEventListener('pointerdown', (event) => {
-  if (!event.isPrimary || event.button !== 0 || state === 'over' || state === 'paused') return;
+  if (event.button !== 0 || (state !== 'ready' && state !== 'riding')) return;
   if (state === 'ready') start();
   else enableSound();
-  pointer = event.pointerId;
-  view.setPointerCapture(pointer);
-  readPointer(event);
+  view.setPointerCapture(event.pointerId);
+  pointers.set(event.pointerId, pointerTurn(event));
 });
-view.addEventListener('pointermove', readPointer);
+view.addEventListener('pointermove', (event) => {
+  if (pointers.has(event.pointerId)) pointers.set(event.pointerId, pointerTurn(event));
+});
 function releasePointer(event: PointerEvent) {
-  if (event.pointerId === pointer) {
-    pointer = undefined;
-    touch = 0;
-    if (event.type === 'pointerup' && context?.state === 'suspended') enableSound();
-  }
+  const held = pointers.delete(event.pointerId);
+  if (held && event.type === 'pointerup' && context?.state === 'suspended') enableSound();
 }
 for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
   view.addEventListener(type, releasePointer);
@@ -240,9 +239,12 @@ function readControls() {
       gamepadsAllowed = false;
     }
   }
-  let keyboard = 0;
-  for (const key of keys) keyboard = directions.get(key) ?? 0;
-  return gamepads.read(pads ?? [], start, touch || keyboard);
+  let steering = 0;
+  for (const key of keys) steering = directions.get(key) ?? 0;
+  // Map preserves press order as fingers slide. The newest thumb steers
+  // until it lifts, then the other thumb resumes at its current position.
+  for (const turn of pointers.values()) steering = turn;
+  return gamepads.read(pads ?? [], start, steering);
 }
 
 addEventListener('blur', () => {
@@ -277,15 +279,7 @@ function animate(now: number) {
       setState('over');
       element('failReason').textContent = run.failure;
       void showResults(run.score, run.level, record);
-    } else if (!muted) {
-      audio?.ride(
-        run.speed,
-        steering,
-        cameraPitch(run.player.x, run.player.s),
-        !!run.flight,
-        rescueFlight(run.player),
-      );
-    }
+    } else if (!muted) audio?.ride(run, steering);
   }
   if (state === 'ready' || state === 'riding') elapsed += dt;
   world.draw(run, elapsed, dt, state === 'riding' ? steering : 0);

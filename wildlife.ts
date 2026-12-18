@@ -1,5 +1,5 @@
 import THREE from './deps_client.ts';
-import { type CrossingDog, halfWidth, heightAt } from './course.ts';
+import { type Crossing, halfWidth, heightAt } from './course.ts';
 import { Model, part, type Vec } from './models.ts';
 import { seededRandom } from './random.ts';
 
@@ -132,9 +132,15 @@ const stride = 5.4;
 const segment = 0.595;
 const stance = 0.19;
 
-// Lay out all four paws' contact points once. As the dog crosses, reveal
-// the prints in order in a single draw call, without sliding them over the snow.
-function pawPrints(legs: ReturnType<typeof dogLeg>[]) {
+// Reveal prints at footfall, in one draw call. Each leg's offset is the
+// fraction of the stride by which it leads the first leg.
+export function footprints(
+  kind: Crossing['kind'],
+  legs: { offset: number; x: number; z: number }[],
+  stride: number,
+  stance: number,
+) {
+  const yeti = kind === 'yeti';
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 64;
   const ctx = canvas.getContext('2d')!;
@@ -142,9 +148,11 @@ function pawPrints(legs: ReturnType<typeof dogLeg>[]) {
   ctx.shadowColor = '#ffffff';
   ctx.shadowOffsetY = 3;
   ctx.beginPath();
-  ctx.ellipse(21, 32, 13, 16, 0, 0, Math.PI * 2);
+  ctx.ellipse(21, 32, yeti ? 17 : 13, yeti ? 21 : 16, 0, 0, Math.PI * 2);
+  if (yeti) ctx.ellipse(32, 32, 12, 25, 0, 0, Math.PI * 2);
   ctx.fill();
-  for (const [x, y] of [[36, 11], [47, 24], [47, 40], [36, 53]]) {
+  const toes = yeti ? [[48, 12], [52, 25], [52, 39], [48, 52]] : [[36, 11], [47, 24], [47, 40], [36, 53]];
+  for (const [x, y] of toes) {
     ctx.beginPath();
     ctx.ellipse(x, y, 8, 6, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -157,23 +165,24 @@ function pawPrints(legs: ReturnType<typeof dogLeg>[]) {
   for (let i = -cycles; i <= cycles; i++) {
     for (const leg of legs) {
       const at = (i - leg.offset) * stride;
-      const x = at + leg.x + stance * stride / 2 + 0.042;
+      const x = at + leg.x + stance * stride / 2 + (yeti ? 0.29 : 0.042);
       if (Math.abs(x) < halfWidth - 4) steps.push({ at, x, z: leg.z });
     }
   }
   steps.sort((a, b) => a.at - b.at);
-  const tracks = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.41, 0.34), material, steps.length);
+  const mark = yeti ? new THREE.PlaneGeometry(1.92, 1.24) : new THREE.PlaneGeometry(0.41, 0.34);
+  const tracks = new THREE.InstancedMesh(mark, material, steps.length);
   tracks.frustumCulled = false;
   const matrix = new THREE.Matrix4();
-  let previous: CrossingDog | undefined;
-  function showTracks(dog: CrossingDog, position: number) {
-    const dir = dog.direction;
+  let previous: Crossing | undefined;
+  function showTracks(animal: Crossing, position: number) {
+    const dir = animal.direction;
     tracks.position.z = position;
-    if (dog !== previous) {
-      previous = dog;
+    if (animal !== previous) {
+      previous = animal;
       tracks.count = 0;
       for (const [i, step] of steps.entries()) {
-        const x = step.x * dir, z = step.z * dir, s = dog.s - z;
+        const x = step.x * dir, z = step.z * dir, s = animal.s - z;
         const dx = heightAt(x + 0.5, s) - heightAt(x - 0.5, s);
         const ds = heightAt(x, s + 0.5) - heightAt(x, s - 0.5);
         // deno-fmt-ignore
@@ -187,7 +196,7 @@ function pawPrints(legs: ReturnType<typeof dogLeg>[]) {
       }
       tracks.instanceMatrix.needsUpdate = true;
     }
-    while (tracks.count < steps.length && steps[tracks.count].at <= dog.x * dir) tracks.count++;
+    while (tracks.count < steps.length && steps[tracks.count].at <= animal.x * dir) tracks.count++;
   }
   return { tracks, showTracks };
 }
@@ -280,11 +289,11 @@ export function runningDog(material: THREE.Material) {
   });
   const legs = [true, false].flatMap((front) => [-1, 1].map((side) => dogLeg(front, side, material)));
   for (const leg of legs) group.add(leg.hip);
-  const { tracks, showTracks } = pawPrints(legs);
+  const { tracks, showTracks } = footprints('dog', legs, stride, stance);
   return {
     group,
     tracks,
-    pose(dog: CrossingDog, time: number) {
+    pose(dog: Crossing, time: number) {
       // Clear the piste fence on entry. Keep looking along the traverse.
       const fence = (Math.abs(dog.x) - halfWidth - 0.84) / 5.5;
       group.position.y += 2.08 * Math.max(0, 1 - fence * fence);
@@ -293,7 +302,7 @@ export function runningDog(material: THREE.Material) {
       const beat = 2 * Math.PI * (phase - stance / 2);
       const height = 0.978 - 0.093 * Math.cos(beat * 2);
       const tilt = -0.09 * Math.cos(beat);
-      const age = time - dog.barkedAt;
+      const age = time - dog.calledAt;
       const bark = age < 0.23 ? Math.sin(age / 0.23 * Math.PI) : 0;
       body.position.y = height;
       body.rotation.z = tilt;

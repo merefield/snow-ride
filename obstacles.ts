@@ -1,7 +1,9 @@
 import THREE from './deps_client.ts';
 import { groomerYaw, halfWidth, heightAt, type Run, sightDistance } from './course.ts';
+import { snowballFamily } from './family.ts';
 import { Model, part } from './models.ts';
 import { grazingReindeer, runningDog } from './wildlife.ts';
+import { lumberingYeti } from './yeti.ts';
 
 const ink = 0x192743;
 const white = 0xfff9ef;
@@ -203,8 +205,10 @@ export function trailObstacles(scene: THREE.Scene, material: THREE.Material) {
   const cat = groomer(material);
   const deer = grazingReindeer(material);
   const dog = runningDog(material);
+  const yeti = lumberingYeti(material);
+  const family = snowballFamily(material);
   const models = { skier: skier.group, groomer: cat.group, reindeer: deer.group };
-  scene.add(skier.group, cat.group, deer.group, dog.group, dog.tracks);
+  scene.add(skier.group, cat.group, deer.group, dog.group, dog.tracks, yeti.group, yeti.tracks, family.group);
 
   function place(model: THREE.Group, x: number, s: number, ahead: number, yaw: number) {
     model.visible = true;
@@ -219,8 +223,9 @@ export function trailObstacles(scene: THREE.Scene, material: THREE.Material) {
 
   return (run: Run, distance: number) => {
     const { obstacles, player, time } = run;
-    skier.group.visible = cat.group.visible = false;
-    deer.group.visible = dog.group.visible = dog.tracks.visible = false;
+    skier.group.visible = cat.group.visible = family.group.visible = false;
+    deer.group.visible = yeti.group.visible = yeti.tracks.visible = false;
+    dog.group.visible = dog.tracks.visible = false;
     for (const obstacle of obstacles) {
       const ahead = obstacle.s - distance;
       if (ahead > sightDistance || ahead < -6) continue;
@@ -236,11 +241,21 @@ export function trailObstacles(scene: THREE.Scene, material: THREE.Material) {
         cat.flash(time);
       }
     }
-    const crossing = run.dog;
+    const crossing = run.crossing;
     if (crossing && crossing.s - distance < sightDistance && Math.abs(crossing.x) < halfWidth + 7) {
-      place(dog.group, crossing.x, crossing.s, crossing.s - distance, crossing.direction > 0 ? 0 : Math.PI);
-      dog.tracks.visible = true;
-      dog.pose(crossing, time);
+      const { x, s, direction } = crossing;
+      if (crossing.kind === 'snowball') {
+        family.group.visible = true;
+        family.pose(crossing, distance, time);
+      } else if (crossing.kind === 'yeti') {
+        place(yeti.group, x, s, s - distance, direction * Math.PI / 2);
+        yeti.tracks.visible = true;
+        yeti.pose(crossing, time, player.x - x, s - distance);
+      } else {
+        place(dog.group, x, s, s - distance, direction > 0 ? 0 : Math.PI);
+        dog.tracks.visible = true;
+        dog.pose(crossing, time);
+      }
     }
   };
 }

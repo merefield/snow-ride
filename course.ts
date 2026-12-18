@@ -11,7 +11,12 @@ const gateLookahead = spawnRange + 50;
 export const firstGate = gateSpacing + gateLookahead;
 export const gatesPerLevel = 5;
 export const sightDistance = 265;
-export const startSpeed = 55;
+// Crossings are planned ahead. Keep the silhouette out of sight until
+// the skier has actually reached the first eligible level.
+const firstYetiLevel = 4;
+const firstYeti = firstGate + ((firstYetiLevel - 1) * gatesPerLevel - 1) * gateSpacing + sightDistance;
+const yetiSpacing = 6 * gatesPerLevel * gateSpacing;
+export const startSpeed = 50;
 export const steerSpeed = 20;
 export const maxFrameTime = 0.1;
 export const maxTrees = 150;
@@ -25,6 +30,9 @@ export const takeoffHeight = 3.6;
 export const landingDuration = 0.54;
 export const approachLength = 36;
 export const backslopeLength = 18;
+export const bridgeHalfLength = 15;
+export const bridgeHalfWidth = 5.5;
+export const bridgeRail = bridgeHalfWidth + 0.85; // Allow room for the skis on either side of the centre line.
 const lipHalfWidth = 9;
 const jumpHalfWidth = 2 * lipHalfWidth;
 export const firstLift = 350;
@@ -75,15 +83,15 @@ export interface TrailObstacle extends Point {
 }
 
 export const groomerYaw = (x: number) => (x < 0 ? -0.54 : 0.54);
-const barkTimes = [1.42, 1.06, 0.18]; // Seconds before the skier passes.
+const callTimes = { dog: [1.42, 1.06, 0.18], yeti: [1.65] }; // Seconds before the skier passes.
 const nextObstacleKind = { skier: 'groomer', groomer: 'reindeer', reindeer: 'skier' } as const;
 
-// The route is fixed before the dog comes into view. Its lateral position
+// The route is fixed before the creature comes into view. Its lateral position
 // depends only on progress down the run, never on which way the skier turns.
-export class CrossingDog implements Point {
+export class Crossing implements Point {
   x: number;
-  barkedAt = -Infinity;
-  barks = 0;
+  calledAt = -Infinity;
+  calls = 0;
   private readonly slope: number;
 
   constructor(
@@ -91,8 +99,9 @@ export class CrossingDog implements Point {
     readonly direction: number,
     readonly crossingX: number,
     speed: number,
+    readonly kind: 'dog' | 'yeti' = 'dog',
   ) {
-    this.slope = direction * 15 / speed;
+    this.slope = direction * (kind === 'yeti' ? 5.2 : 15) / speed;
     this.x = this.xAt(0);
   }
 
@@ -101,8 +110,48 @@ export class CrossingDog implements Point {
   }
 }
 
-/** A rounded mound underneath the flags and a parabolic arc to the snow
- * beyond. The lip is level across the whole opening, with tapered shoulders. */
+export const snowballRadius = 1.18;
+const rollSpeed = 10, pushDuration = 0.22, rollDistance = 9.5;
+
+// The child starts with both mittens against the snowball. Accelerate it
+// through the push, then roll freely across the line planned at spawn.
+export class Snowball implements Point {
+  readonly kind = 'snowball';
+  readonly startX: number;
+  readonly child: Point;
+  readonly father: Point;
+  x: number;
+
+  constructor(
+    readonly s: number,
+    readonly direction: number,
+    readonly crossingX: number,
+    private readonly speed: number,
+  ) {
+    this.x = this.startX = crossingX - direction * rollDistance;
+    this.child = { x: this.startX - direction * (snowballRadius + 0.84), s };
+    this.father = { x: this.child.x - direction * 1.94, s: s + 0.52 };
+  }
+
+  pushAge(distance: number) {
+    return (distance - this.s) / this.speed + rollDistance / rollSpeed + pushDuration / 2;
+  }
+
+  xAt(distance: number) {
+    const age = Math.max(0, this.pushAge(distance));
+    const t = age < pushDuration ? age * age / (2 * pushDuration) : age - pushDuration / 2;
+    return this.startX + this.direction * rollSpeed * t;
+  }
+}
+
+const jumpProfiles = {
+  mogul: { lip: takeoffHeight, arc: 3.75, duration: 1.32, maxLength: 88, force: 1 },
+  high: { lip: 5.8, arc: 7.5, duration: 1.8, maxLength: 114, force: 1.45 },
+  bridge: { lip: 1.4, arc: 0.94, duration: 0.46, maxLength: 32, force: 0.62 },
+};
+
+/** The takeoff surface meets a parabolic arc at the flags. A bridge uses
+ * the same trajectory calculation over a much shorter span, without a hoop. */
 export class Jump {
   readonly length: number;
   readonly end: number;
@@ -111,25 +160,41 @@ export class Jump {
   private readonly arcHeight: number;
   collected = false;
 
-  constructor(readonly x: number, readonly s: number, speed: number, readonly high = false) {
+  constructor(
+    readonly x: number,
+    readonly s: number,
+    speed: number,
+    readonly kind: keyof typeof jumpProfiles = 'mogul',
+  ) {
     // Keep the landing well inside this gate interval even on fast levels.
-    this.lip = high ? 5.8 : takeoffHeight;
-    this.arcHeight = high ? 7.5 : 3.75;
-    this.length = high ? Math.min(114, speed * 1.8) : Math.min(88, speed * 1.32);
+    const profile = jumpProfiles[kind];
+    this.lip = profile.lip;
+    this.arcHeight = profile.arc;
+    this.length = Math.min(profile.maxLength, speed * profile.duration);
     this.end = s + this.length;
     this.ringS = s + this.length / 2;
   }
 
+  get high() {
+    return this.kind === 'high';
+  }
+
+  get bridge() {
+    return this.kind === 'bridge';
+  }
+
   rise(x: number, s: number) {
     const d = s - this.s;
-    const side = Math.max(0, (Math.abs(x - this.x) - lipHalfWidth) / (jumpHalfWidth - lipHalfWidth));
-    if (d <= -approachLength || d >= backslopeLength || side >= 1) return 0;
+    const span = this.bridge ? bridgeHalfLength : d < 0 ? approachLength : backslopeLength;
+    const dx = Math.abs(x - this.x);
+    if (Math.abs(d) >= span || dx >= (this.bridge ? bridgeHalfWidth + 1.5 : jumpHalfWidth)) return 0;
+    const side = this.bridge ? 0 : Math.max(0, (dx - lipHalfWidth) / (jumpHalfWidth - lipHalfWidth));
     // Match the tangent of the flight path at the lip, allowing for the
     // underlying slope. A cubic on either side blends back into the snow.
     const rise = heightAt(x, this.end) - heightAt(x, this.s) - this.lip;
     const slope = (rise + 4 * this.arcHeight) / this.length -
       (heightAt(x, this.s + 0.5) - heightAt(x, this.s - 0.5));
-    const t = d < 0 ? -d / approachLength : d / backslopeLength;
+    const t = Math.abs(d) / span;
     const mound = (1 - t) ** 2 * (this.lip * (1 + 2 * t) + slope * d);
     return mound * (1 - side * side * (3 - 2 * side));
   }
@@ -230,8 +295,11 @@ export type Cue =
   | 'pass'
   | 'crash'
   | 'launch'
+  | 'planks'
+  | 'hop'
   | 'ring'
   | 'land'
+  | 'roar'
   | 'snort'
   | 'bark'
   | 'scream'
@@ -253,14 +321,16 @@ export class Run {
   gates: Gate[] = [];
   snowman?: Point = { x: 4.6, s: 16 };
   obstacles: TrailObstacle[];
-  dog?: CrossingDog;
+  crossing?: Crossing | Snowball;
   flight?: Jump;
   landedAt = -Infinity;
   landingForce = 1;
   private nextObstacle = 520;
   private nextKind: TrailObstacle['kind'];
-  private nextDog = 0;
-  private dogDirection: number;
+  private nextCrossing = 0;
+  private crossingDirection: number;
+  private lastYeti = -Infinity;
+  private lastBridge = -Infinity;
   private lastJump = 0;
   private nextSnowman = 15;
   private nextGate = firstGate;
@@ -276,8 +346,8 @@ export class Run {
       { kind: grazing ? 'reindeer' : 'skier', x: side * (4.5 + random() * 3), s: 141 },
       { kind: 'groomer', x: -side * (10 + random() * 12), s: 260 + random() * 45 },
     ];
-    this.dogDirection = random() < 0.5 ? -1 : 1;
-    this.addDog(445 + 55 * random(), 0, startSpeed);
+    this.crossingDirection = random() < 0.5 ? -1 : 1;
+    this.addCrossing(445 + 55 * random(), 0, startSpeed);
     while (this.trees.length < 20) this.trees.push(this.spawn());
     while (this.gifts.length < giftCount) this.gifts.push(this.spawn());
   }
@@ -298,11 +368,12 @@ export class Run {
 
   private spawn(kind?: TrailObstacle['kind']) {
     const available = (x: number, s: number) => {
-      // Keep the full width of the dog's crossing clear.
-      if (this.dog && Math.abs(this.dog.s - s) < (kind ? 65 : 10)) return false;
+      // The whole traverse must be clear, including the yeti's long arms.
+      if (this.crossing && Math.abs(this.crossing.s - s) < (kind ? 65 : 10)) return false;
       const nearby = (p: Point) => Math.abs(p.x - x) < (kind ? 7 : 4) && Math.abs(p.s - s) < (kind ? 10 : 6);
       const blocked = this.gates.some((g) => {
         if (g.jump) {
+          if (g.jump.bridge && Math.abs(s - g.s) < bridgeHalfLength + 9) return true;
           // Protect the run-up and every reachable landing, including the
           // extra steering available on an analogue stick.
           return s >= g.s - approachLength - 6 && s <= g.jump.end + 20 && Math.abs(g.x - x) < 22;
@@ -327,13 +398,24 @@ export class Run {
     }
   }
 
-  private addDog(s: number, line: number, speed: number) {
-    const direction = this.dogDirection;
-    // Most dogs will already have crossed the intended line by a few metres.
-    const x = Math.max(-26, Math.min(26, line + direction * (3.5 + this.random() * 4.5)));
-    this.dog = new CrossingDog(s, direction, x, speed);
-    this.dogDirection = -direction;
-    this.nextDog = s + 750 + this.random() * 500;
+  private addCrossing(s: number, line: number, speed: number) {
+    const direction = this.crossingDirection;
+    const offset = this.random();
+    const roll = this.random();
+    const yeti = roll < 0.05 && s >= firstYeti && s - this.lastYeti >= yetiSpacing;
+    // The slower yeti should still be crossing the skier's line as it roars.
+    const x = Math.max(-26, Math.min(26, line + direction * (3.5 + offset * (yeti ? 2 : 4.5))));
+    if (yeti) this.lastYeti = s;
+    this.crossing = roll >= 0.68
+      ? new Snowball(
+        s,
+        direction,
+        Math.max(-31, Math.min(31, line + direction * (3.25 + offset * 1.8))),
+        speed,
+      )
+      : new Crossing(s, direction, x, speed, yeti ? 'yeti' : 'dog');
+    this.crossingDirection = -direction;
+    this.nextCrossing = s + 750 + this.random() * 500;
   }
 
   private addGate() {
@@ -346,20 +428,23 @@ export class Run {
     const reach = 0.65 * steerable * steerSpeed / speed;
     const jumpLimit = halfWidth - jumpHalfWidth - 1;
     const jumpDue = number - this.lastJump >= 4 || (!this.lastJump && number === 2);
-    const mogul = !previous && number % gatesPerLevel !== 0 && Math.abs(this.gateX) <= jumpLimit + reach &&
+    const launch = !previous && number % gatesPerLevel !== 0 && Math.abs(this.gateX) <= jumpLimit + reach &&
       (jumpDue || this.random() < 0.38);
-    const limit = mogul ? jumpLimit : halfWidth - gateHalfWidth - 2;
+    const limit = launch ? jumpLimit : halfWidth - gateHalfWidth - 2;
     const min = Math.max(-limit, this.gateX - reach);
     const max = Math.min(limit, this.gateX + reach);
     this.gateX = min + this.random() * (max - min);
     const gate: Gate = { x: this.gateX, s: this.nextGate, number };
-    if (mogul) {
-      gate.jump = new Jump(gate.x, gate.s, speed, this.random() < 0.18);
+    if (launch) {
+      const roll = this.random();
+      const kind = roll < 0.18 ? 'high' : roll < 0.34 && number - this.lastBridge >= 8 ? 'bridge' : 'mogul';
+      if (kind === 'bridge') this.lastBridge = number;
+      gate.jump = new Jump(gate.x, gate.s, speed, kind);
       this.lastJump = number;
-    } else if (gate.s >= this.nextDog) {
+    } else if (gate.s >= this.nextCrossing) {
       // Plan at gate generation time, before trees are planted here. Never
       // put a crossing in the landing zone or on the next gate's approach.
-      this.addDog(gate.s + 82 + this.random() * 36, gate.x, speedAfter(number));
+      this.addCrossing(gate.s + 82 + this.random() * 36, gate.x, speedAfter(number));
     }
     this.gates.push(gate);
     this.nextGate += gateSpacing;
@@ -367,9 +452,11 @@ export class Run {
 
   advance(dt: number, steering: number, cue: Play) {
     if (this.failure || dt <= 0) return;
-    // Split a long frame at takeoff, level changes and touchdown. Only
+    // Split a long frame at bridge entry, takeoff, level changes and touchdown. Only
     // the portion actually in flight should receive reduced steering.
-    const boundary = this.flight?.end ?? this.gates[0]?.s;
+    const gate = this.gates[0];
+    const enter = gate?.jump?.bridge ? gate.s - bridgeHalfLength : undefined;
+    const boundary = this.flight?.end ?? (enter !== undefined && this.player.s < enter ? enter : gate?.s);
     const end = this.player.s + this.speed * dt;
     if (boundary !== undefined && boundary > this.player.s && boundary < end) {
       const before = (boundary - this.player.s) / this.speed;
@@ -429,24 +516,44 @@ export class Run {
       }
     }
     if (this.obstacles[0]?.s < to.s - 15) this.obstacles.shift();
-    const dog = this.dog;
-    if (dog) {
-      dog.x = dog.xAt(from.s);
-      const nextX = dog.xAt(to.s);
-      if (hits(dog, from, to, 1.72, 0.98, nextX - dog.x)) this.failure = 'You hit a dog!';
-      dog.x = nextX;
-      const ahead = dog.s - to.s;
-      if (dog.barks < barkTimes.length && ahead > 0 && ahead <= this.speed * barkTimes[dog.barks]) {
-        dog.barkedAt = this.time;
-        dog.barks++;
-        cue('bark', Math.max(-1, Math.min(1, (dog.x - to.x) / 17)));
+    const moving = this.crossing;
+    if (moving) {
+      moving.x = moving.xAt(from.s);
+      const nextX = moving.xAt(to.s);
+      const ahead = moving.s - to.s;
+      if (moving.kind === 'snowball') {
+        if (hits(moving, from, to, snowballRadius + 0.65, snowballRadius + 0.36, nextX - moving.x)) {
+          this.failure = 'You hit a snowball!';
+        } else if (hits(moving.father, from, to, 1.46) || hits(moving.child, from, to, 1.21)) {
+          this.failure = 'Too close to the family!';
+        }
+      } else {
+        const yeti = moving.kind === 'yeti';
+        if (hits(moving, from, to, yeti ? 2.45 : 1.72, yeti ? 1.88 : 0.98, nextX - moving.x)) {
+          this.failure = yeti ? 'You hit the yeti!' : 'You hit a dog!';
+        }
+        const times = callTimes[moving.kind];
+        if (moving.calls < times.length && ahead > 0 && ahead <= this.speed * times[moving.calls]) {
+          moving.calledAt = this.time;
+          moving.calls++;
+          cue(yeti ? 'roar' : 'bark', Math.max(-1, Math.min(1, (nextX - to.x) / 17)));
+        }
       }
-      if (ahead < -15) this.dog = undefined;
+      moving.x = nextX;
+      if (ahead < -15) this.crossing = undefined;
     }
     const gate = this.gates[0];
+    if (gate?.jump?.bridge && to.s >= gate.s - bridgeHalfLength) {
+      // advance() splits at the first plank and the crest, so both the
+      // entry and every intervening turn are judged before the hop.
+      const entering = from.s < gate.s - bridgeHalfLength;
+      if (Math.abs(to.x - gate.x) > bridgeHalfWidth) {
+        this.failure = entering ? 'You missed the bridge!' : 'You hit the bridge rail!';
+      } else if (entering) cue('planks');
+    }
     if (gate && gate.s <= to.s) {
       const crossing = from.x + (to.x - from.x) * (gate.s - from.s) / (to.s - from.s);
-      if (Math.abs(crossing - gate.x) > gateHalfWidth) this.failure = 'Missed a gate!';
+      if (!gate.jump?.bridge && Math.abs(crossing - gate.x) > gateHalfWidth) this.failure = 'Missed a gate!';
       if (!this.failure) {
         this.gates.shift();
         this.passed++;
@@ -457,7 +564,7 @@ export class Run {
           cue('level');
         } else if (gate.jump) {
           this.flight = gate.jump;
-          cue('launch');
+          cue(gate.jump.bridge ? 'hop' : 'launch');
         } else cue('gate');
       }
     }
@@ -467,7 +574,7 @@ export class Run {
     }
     if (this.flight) {
       const { x, ringS, end } = this.flight;
-      if (from.s < ringS && to.s >= ringS) {
+      if (!this.flight.bridge && from.s < ringS && to.s >= ringS) {
         const crossing = from.x + (to.x - from.x) * (ringS - from.s) / (to.s - from.s);
         if (Math.abs(crossing - x) < ringRadius) {
           this.flight.collected = true;
@@ -476,7 +583,7 @@ export class Run {
         }
       }
       if (to.s >= end) {
-        this.landingForce = this.flight.high ? 1.45 : 1;
+        this.landingForce = jumpProfiles[this.flight.kind].force;
         this.flight = undefined;
         this.landedAt = this.time;
         cue('land');

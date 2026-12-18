@@ -6,7 +6,13 @@ Ski through a rolling alpine forest in this first-person Three.js game. Steer be
 
 **Blue gates** launch you off a mogul. Look for **purple flags with three chevrons** on the rarer high jumps. They give you more airtime and a heavier landing. Line up with the painted arrows before takeoff. You have 22% of your usual steering in the air and full control as soon as you land. Fly through the gold hoop for 15 extra points. Missing the hoop is fine, but missing any gate ends the run.
 
+**Teal flags with a bridge symbol** mark an occasional mountain stream. Line up between the lanterns before the first plank and stay inside the rails. The hump in the bridge lifts you into the air for just under half a second. The crossing counts as a gate and has no bonus hoop.
+
 Watch for trees, snowmen, stopped skiers and parked snow groomers. Ski too close and the skier screams or the groomer sounds its horn. A grazing reindeer will raise its head and snort if you pass close to its patch of grass. Listen for barking and watch for a loose dog running across the slope from either side. It keeps running in the same direction, so aim behind it. A near miss is harmless. A collision ends the run.
+
+From level four onwards, you might hear a low roar warning you that a yeti is lumbering across the piste. Sightings are very rare. Give it a wide berth. It moves much more slowly than the dog.
+
+Watch out for a father and child in striped scarves. The child pushes a giant snowball across the slope. Follow the track it leaves and slip through the gap between the family and the rolling ball.
 
 Look out for the rescue helicopter and the ski patrol chalet beyond the fence.
 
@@ -15,13 +21,15 @@ Look out for the rescue helicopter and the ski patrol chalet beyond the fence.
 | Action | Controls |
 | --- | --- |
 | Start, resume or restart | On-screen button, Space, Enter or gamepad A |
-| Steer | Left/right arrows, A/D, left analogue stick or hold either side of the screen |
+| Steer | Left/right arrows, A/D, left analogue stick or slide a thumb towards either edge |
 | Pause or resume | Pause/resume button, P or Escape |
 | Toggle sound | Speaker button or M |
 
 With the game tab focused, press A on your Xbox controller and steer with the left stick. If several controllers are connected, press A or move the left stick on the one you want to use.
 
-The view banks into turns and dips as the skis land in a burst of powder. Supported controllers give a short rumble on landing. Enable reduced motion in your system settings to turn off the bank, landing dip and rumble.
+On a touchscreen, slide outwards for a tighter turn and inwards to ease off. Lift your thumb or slide into the middle to go straight. You can switch sides by putting your other thumb down. The last thumb you put down steers until you lift it.
+
+The view banks into turns and dips as the skis land in a burst of powder. The wind whistles louder the higher you fly. Supported controllers give a short rumble on landing. Enable reduced motion in your system settings to turn off the bank, landing dip and rumble.
 
 The marker points to the next gate and matches its colour. The first pair of flags marks the start. The game pauses if you leave the tab. Your best score and sound preference are saved in the browser when storage is available.
 

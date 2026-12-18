@@ -1,5 +1,7 @@
 import THREE from './deps_client.ts';
 import {
+  bridgeHalfLength,
+  bridgeRail,
   eyeHeight,
   flagHeight,
   type Gate,
@@ -47,7 +49,7 @@ function mountain(ctx: CanvasRenderingContext2D, x: number, y: number, size: num
   ctx.restore();
 }
 
-function flagMaterial(kind: 'race' | 'jump' | 'high') {
+function flagMaterial(kind: 'race' | 'jump' | 'high' | 'bridge') {
   const jump = kind !== 'race';
   const map = paint(256, 512, (ctx) => {
     const gradient = ctx.createLinearGradient(0, 0, 256, 40);
@@ -55,6 +57,7 @@ function flagMaterial(kind: 'race' | 'jump' | 'high') {
       race: ['#d71629', '#ff3921', '#f71b23', '#ff4526'],
       jump: ['#0553bb', '#009afc', '#0272e4', '#00a7f5'],
       high: ['#5723b9', '#a244ff', '#7419e4', '#bd40fa'],
+      bridge: ['#00625f', '#00b8a8', '#00857d', '#00c7a1'],
     }[kind];
     [0, 0.24, 0.67, 1].forEach((stop, i) => gradient.addColorStop(stop, colors[i]));
     ctx.fillStyle = gradient;
@@ -66,7 +69,17 @@ function flagMaterial(kind: 'race' | 'jump' | 'high') {
     mountain(ctx, 118, 51, 58);
     // Right-hand banner faces in. The left banner uses the mirrored artwork.
     ctx.fillStyle = white;
-    if (kind === 'high') {
+    if (kind === 'bridge') {
+      ctx.fill(new Path2D('M25 225 Q128 121 231 225 V309 H191 V253 Q128 185 65 253 V309 H25 Z'));
+      ctx.strokeStyle = white;
+      ctx.lineWidth = 19;
+      for (const y of [334, 382]) {
+        ctx.beginPath();
+        ctx.moveTo(24, y);
+        ctx.bezierCurveTo(95, y - 61, 143, y + 61, 232, y - 12);
+        ctx.stroke();
+      }
+    } else if (kind === 'high') {
       ctx.save();
       for (let i = 0; i < 3; i++) {
         ctx.fillStyle = i === 0 ? '#ffdc26' : white;
@@ -138,16 +151,19 @@ function flag(material: THREE.Material, side: number) {
 
 export function courseMarkers(scene: THREE.Scene, painted: THREE.Material) {
   const poleShape = gatePole(flagHeight);
-  const cloth = flagMaterial('race');
-  const jumpCloth = flagMaterial('jump');
-  const highCloth = flagMaterial('high');
+  const cloth = {
+    race: flagMaterial('race'),
+    mogul: flagMaterial('jump'),
+    high: flagMaterial('high'),
+    bridge: flagMaterial('bridge'),
+  };
   const signs = [signMaterial('Merefield Technology'), signMaterial('https://merefield.tech')];
   const markers = Array.from({ length: Math.ceil(sightDistance / gateSpacing) }, () => {
     const group = new THREE.Group();
     const sides = [-1, 1].map((side) => {
       const support = new THREE.Group();
       const pole = new THREE.Mesh(poleShape, painted);
-      const panel = flag(cloth, side);
+      const panel = flag(cloth.race, side);
       pole.castShadow = true;
       support.add(pole, panel);
       group.add(support);
@@ -172,9 +188,9 @@ export function courseMarkers(scene: THREE.Scene, painted: THREE.Material) {
       if (!gate || !group.visible) return;
       group.position.set(gate.x, 0, distance - gate.s);
       for (const { support, panel, side } of sides) {
-        const offset = side * gateHalfWidth;
+        const offset = side * (gate.jump?.bridge ? bridgeRail : gateHalfWidth);
         support.position.set(offset, heightAt(gate.x + offset, gate.s, gate.jump), 0);
-        panel.material = gate.jump?.high ? highCloth : gate.jump ? jumpCloth : cloth;
+        panel.material = cloth[gate.jump?.kind ?? 'race'];
         panel.rotation.y = 0.083 * Math.sin(time * 2.8 + side);
       }
       banner.visible = gate.number > 0 && gate.number % gatesPerLevel === 0;
@@ -208,7 +224,7 @@ export function goldenHoop(scene: THREE.Scene) {
   );
   scene.add(hoop);
   return (distance: number, time: number, jump?: Jump) => {
-    hoop.visible = !!jump && jump.ringS > distance && jump.ringS - distance < 210;
+    hoop.visible = !!jump && !jump.bridge && jump.ringS > distance && jump.ringS - distance < 210;
     if (!hoop.visible || !jump) return;
     hoop.position.set(jump.x, jump.altitude(jump.x, jump.ringS) + eyeHeight, distance - jump.ringS);
     hoop.rotation.z = time * 0.65;
@@ -228,13 +244,14 @@ export function fencing(scene: THREE.Scene, painted: THREE.Material) {
   panels.frustumCulled = boards.frustumCulled = false;
   scene.add(panels, boards);
   const matrix = new THREE.Matrix4();
-  return (distance: number) => {
+  return (distance: number, jump?: Jump) => {
     panels.count = boards.count = 0;
     for (const side of [-1, 1]) {
       const x = (halfWidth + 0.84) * side;
       for (let i = 0; i < count; i++) {
         const section = Math.floor(distance / length) + i - 1;
         const s = length * section;
+        if (jump?.bridge && Math.abs(s + length / 2 - jump.s) < bridgeHalfLength) continue;
         const y = heightAt(x, s);
         const slope = (heightAt(x, s + length) - y) / length;
         // Shear along the grade so adjacent rails join and posts stay upright.
@@ -386,11 +403,12 @@ export function skis(scene: THREE.Scene) {
   ) => {
     const { player: { x }, jump, flight } = run;
     const progress = flight ? (s - flight.s) / flight.length : 0;
-    const tuck = Math.sin(Math.PI * progress);
+    const tuck = Math.sin(Math.PI * progress) * (flight?.bridge ? 0.45 : 1);
     const landing = Math.min(1, (run.time - run.landedAt) / landingDuration);
     plume.geometry.setDrawRange(0, carvingFlecks + (landing < 1 ? landingFlecks : 0));
     const { uniforms } = plume.material;
-    uniforms.lean.value = flight ? 0 : lean;
+    const onDeck = jump?.bridge && s >= jump.s - bridgeHalfLength;
+    uniforms.lean.value = flight || onDeck ? 0 : lean;
     uniforms.landing.value = landing;
     uniforms.force.value = run.landingForce;
     uniforms.time.value = time;
@@ -464,7 +482,7 @@ export function rewardSparkles(scene: THREE.Scene) {
         stars.setMatrixAt(stars.count++, matrix);
       }
     }
-    if (jump && Math.abs(jump.ringS - distance) < 65) {
+    if (jump && !jump.bridge && Math.abs(jump.ringS - distance) < 65) {
       const ahead = jump.ringS - distance;
       // The rim glints on approach. A hit sends a short shower of stars past
       // the skier, leaving the line down the middle clear for the next turn.

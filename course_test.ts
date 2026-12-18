@@ -1,8 +1,10 @@
 import {
   airSteering,
   approachLength,
+  bridgeHalfLength,
+  bridgeHalfWidth,
   cameraPitch,
-  CrossingDog,
+  Crossing,
   type Cue,
   eyeHeight,
   firstGate,
@@ -24,7 +26,9 @@ import {
   ringBonus,
   ringRadius,
   Run,
+  sightDistance,
   skiHeight,
+  Snowball,
   startSpeed,
   steerSpeed,
   takeoffHeight,
@@ -47,7 +51,7 @@ function clearRun() {
   run.gifts = [];
   run.snowman = undefined;
   run.obstacles = [];
-  run.dog = undefined;
+  run.crossing = undefined;
   return run;
 }
 
@@ -91,7 +95,7 @@ Deno.test('opening glide, keyboard and analogue all clear the starting area', ()
       const run = newRun();
       for (let i = 0; i < fps; i++) run.advance(1 / fps, direction, silent);
       assert(!run.failure, 'crash on launch');
-      assert(Math.abs(run.player.s - startSpeed) < 1e-6, 'speed depends on frame rate');
+      assert(Math.abs(run.player.s - 50) < 1e-6, 'expected 50 metres in the first second');
       assert(Math.sign(run.player.x) === Math.sign(direction), 'wrong steering direction');
       if (direction === 0) assert(run.score === 11, 'one second and the centre gift');
     }
@@ -103,6 +107,7 @@ Deno.test('the opening hazards vary while leaving the centre clear until the fir
   const sides = new Set<number>();
   const kinds = new Set<string>();
   const directions = new Set<number>();
+  const snowballSides = new Set<number>();
   const firstGates = new Set<boolean>();
   const reactions = new Set<boolean>();
   for (let i = 0; i < 40; i++) {
@@ -110,7 +115,9 @@ Deno.test('the opening hazards vary while leaving the centre clear until the fir
     const [first, groomer] = run.obstacles;
     sides.add(Math.sign(first.x));
     kinds.add(first.kind);
-    directions.add(run.dog!.direction);
+    directions.add(run.crossing!.direction);
+    if (run.crossing?.kind === 'snowball') snowballSides.add(run.crossing.direction);
+    assert(run.crossing?.kind !== 'yeti', 'early yeti');
     assert(first.x * groomer.x < 0, 'both hazards on the same side');
     for (let metre = 0; metre < gateSpacing; metre++) run.advance(1 / startSpeed, 0, silent);
     assert(!run.failure && run.player.s === gateSpacing && run.gates.length === 1, 'opening blocked');
@@ -119,6 +126,7 @@ Deno.test('the opening hazards vary while leaving the centre clear until the fir
   }
   assert(sides.size === 2 && reactions.size === 2 && firstGates.size === 2, 'identical openings');
   assert(kinds.has('skier') && kinds.has('reindeer') && directions.size === 2, 'fixed wildlife encounters');
+  assert(snowballSides.size === 2, 'snowball never rolled from one side');
 });
 
 Deno.test('a slow frame cannot tunnel through a gift or obstacle', () => {
@@ -183,14 +191,15 @@ Deno.test('gate judgment uses the crossing point and not the end of the frame', 
   }
 });
 
-for (const high of [false, true]) {
-  Deno.test(`the ${high ? 'high' : 'regular'} jump meets the lip and landing and clears the rolling slope`, () => {
+for (const kind of ['mogul', 'high', 'bridge'] as const) {
+  Deno.test(`the ${kind} jump meets the lip and landing and clears the rolling slope`, () => {
     for (const speed of [startSpeed, 64, 90]) {
       for (let s = firstGate; s < 12000; s += gateSpacing) {
         for (const x of [-30, 0, 30]) {
-          const jump = new Jump(x, s, speed, high);
+          const jump = new Jump(x, s, speed, kind);
           assert(jump.rise(x, s - approachLength) === 0 && jump.rise(x + 19, s) === 0, 'abrupt shoulder');
-          for (const line of [x - gateHalfWidth, x, x + gateHalfWidth]) {
+          const width = jump.bridge ? bridgeHalfWidth : gateHalfWidth;
+          for (const line of [x - width, x, x + width]) {
             const lip = heightAt(line, s, jump);
             assert(lip === heightAt(line, s) + jump.lip, 'uneven lip');
             assert(lip === jump.altitude(line, s), 'discontinuity at takeoff');
@@ -200,7 +209,12 @@ for (const high of [false, true]) {
             );
             const clearance = (at: number) => skiHeight(line, at, jump) - heightAt(line, at, jump);
             for (let d = 1; d < jump.length; d++) assert(clearance(s + d) > 0, 'airborne skier under snow');
-            assert(clearance(jump.ringS) > (high ? 2 * ringRadius : ringRadius), 'hoop too low');
+            if (jump.bridge) {
+              assert(jump.rise(line, s - bridgeHalfLength) === 0, 'step at first board');
+              assert(jump.length > bridgeHalfLength && jump.length / speed < 0.5, 'wrong bridge hop length');
+            } else {
+              assert(clearance(jump.ringS) > (jump.high ? 2 * ringRadius : ringRadius), 'hoop too low');
+            }
           }
         }
       }
@@ -208,11 +222,49 @@ for (const high of [false, true]) {
   });
 }
 
+function atBridge(x: number) {
+  const run = clearRun();
+  run.player = { x, s: 100 - bridgeHalfLength - 2 };
+  run.gates = [{ x: 0, s: 100, number: 1, jump: new Jump(0, 100, startSpeed, 'bridge') }];
+  return run;
+}
+
+Deno.test('the bridge counts as a gate, with a short hop, a soft landing and no hoop', () => {
+  for (const fps of [10, 60, 120]) {
+    const run = atBridge(0);
+    const cues: Cue[] = [];
+    for (let i = 0; i < fps; i++) run.advance(1 / fps, 0, (cue) => cues.push(cue));
+    assert(cues.join() === 'planks,hop,land', 'incorrect crossing sounds');
+    assert(!run.failure && run.passed === 1 && !run.flight && !run.bonus, 'incorrect crossing result');
+    const airborne = run.landedAt - (bridgeHalfLength + 2) / startSpeed;
+    assert(Math.abs(airborne - 0.46) < 1e-8 && run.landingForce < 1, 'incorrect bridge landing');
+  }
+});
+
+Deno.test('a skier must reach the first plank and stay inside both bridge rails until takeoff', () => {
+  for (const side of [-1, 1]) {
+    const late = atBridge(side * (bridgeHalfWidth + 1));
+    const cues: Cue[] = [];
+    // A full frame of steering would end on the deck, having missed the entrance.
+    late.advance(maxFrameTime, -side, (cue) => cues.push(cue));
+    assert(late.failure === 'You missed the bridge!' && cues.join() === 'crash', 'late turn accepted');
+    assert(late.player.s === 100 - bridgeHalfLength && !late.passed, 'failed to stop at the bank');
+    const rail = atBridge(side * (bridgeHalfWidth - 0.1));
+    cues.length = 0;
+    rail.advance(0.05, 0, (cue) => cues.push(cue));
+    rail.advance(maxFrameTime, side, (cue) => cues.push(cue));
+    assert(
+      rail.failure === 'You hit the bridge rail!' && cues.join() === 'planks,crash',
+      'passed through rail',
+    );
+  }
+});
+
 Deno.test('a high jump extends airtime and increases only its own touchdown impact', () => {
   for (const fps of [10, 60, 120]) {
     const run = clearRun();
-    const high = new Jump(0, 55, startSpeed, true);
-    const normal = new Jump(0, 200, startSpeed);
+    const high = new Jump(0, startSpeed, startSpeed, 'high');
+    const normal = new Jump(0, 3.5 * startSpeed, startSpeed);
     assert(high.lip > normal.lip && normal.lip === takeoffHeight, 'incorrect lip heights');
     assert(high.altitude(0, high.ringS) > new Jump(0, high.s, startSpeed).altitude(0, high.ringS), 'low arc');
     run.gates = [high, normal].map((jump, i) => ({ x: 0, s: jump.s, number: i + 1, jump }));
@@ -342,8 +394,8 @@ Deno.test('the dog barks across the stereo field and keeps its line regardless o
   for (const direction of [-1, 1]) {
     for (const fps of [10, 60]) {
       const run = clearRun(), turning = clearRun();
-      const dog = run.dog = new CrossingDog(110, direction, direction * 6, startSpeed);
-      turning.dog = new CrossingDog(110, direction, direction * 6, startSpeed);
+      const dog = run.crossing = new Crossing(2 * startSpeed, direction, direction * 6, startSpeed);
+      turning.crossing = new Crossing(2 * startSpeed, direction, direction * 6, startSpeed);
       const pans: number[] = [];
       for (let frame = 0; frame < fps * 2.4; frame++) {
         run.advance(1 / fps, 0, (cue, pan) => {
@@ -351,11 +403,11 @@ Deno.test('the dog barks across the stereo field and keeps its line regardless o
         });
         turning.advance(1 / fps, -direction * 0.5, silent);
         assert(!run.failure && !turning.failure, 'crash away from crossing');
-        assert(turning.dog?.x === run.dog?.x, 'dog followed skier');
+        assert(turning.crossing?.x === run.crossing?.x, 'dog followed skier');
       }
-      assert(pans.length === 3 && dog.barks === 3, 'wrong bark count');
+      assert(pans.length === 3 && dog.calls === 3, 'wrong bark count');
       assert(pans[0] * direction < 0 && pans[2] * direction > 0, 'barking from wrong side');
-      assert(!run.dog && !turning.dog, 'old crossing retained');
+      assert(!run.crossing && !turning.crossing, 'old crossing retained');
     }
   }
 });
@@ -365,10 +417,117 @@ Deno.test('a dog can hit or just clear the skis between frames in either directi
     for (const offset of [-2.2, -1.3, 0, 1.3, 2.2]) {
       const run = clearRun();
       const step = startSpeed * maxFrameTime;
-      run.dog = new CrossingDog(20.5 * step, direction, offset, startSpeed);
+      run.crossing = new Crossing(20.5 * step, direction, offset, startSpeed);
       for (let frame = 0; frame < 22; frame++) run.advance(maxFrameTime, 0, silent);
       const expected = Math.abs(offset) < 1.5 ? 'You hit a dog!' : '';
       assert(run.failure === expected, 'incorrect moving collision at ' + offset);
+    }
+  }
+});
+
+Deno.test('the child pushes the ball from in front of the father in either direction', () => {
+  for (const direction of [-1, 1]) {
+    const ball = new Snowball(1250, direction, 4 * direction, startSpeed);
+    assert((ball.child.x - ball.father.x) * direction > 0, 'child behind father');
+    assert((ball.startX - ball.child.x) * direction > 0, 'ball behind child');
+    const x = (seconds: number) => ball.xAt(ball.s + seconds * startSpeed);
+    assert(x(-1.3) === ball.startX, 'ball moved before push');
+    const slow = (x(-0.95) - x(-1.05)) * direction;
+    const fast = (x(-0.4) - x(-0.5)) * direction;
+    assert(slow > 0 && slow < fast, 'no acceleration through the push');
+    assert(Math.abs(x(0) - ball.crossingX) < 1e-9, 'wrong ball path');
+  }
+});
+
+Deno.test('the ball and both people are solid, with a clear route behind the ball even between frames', () => {
+  for (const direction of [-1, 1]) {
+    for (const passed of [0, 20 * gatesPerLevel]) {
+      for (const offset of ['father', 'child', -2.1, -1.6, 0, 1.6, 2.1] as const) {
+        const run = clearRun();
+        run.passed = passed;
+        const ball = run.crossing = new Snowball(
+          20.5 * run.speed * maxFrameTime,
+          direction,
+          direction * 4,
+          run.speed,
+        );
+        run.player.x = typeof offset === 'string' ? ball[offset].x : ball.crossingX + offset;
+        const cues: Cue[] = [];
+        for (let i = 0; i < 25; i++) run.advance(maxFrameTime, 0, (cue) => cues.push(cue));
+        if (typeof offset === 'string') {
+          assert(run.failure === 'Too close to the family!', 'missed ' + offset);
+        } else if (Math.abs(offset) < 1.8) {
+          assert(run.failure === 'You hit a snowball!', 'missed moving ball');
+        } else assert(!run.failure && !run.crossing, 'false hit or old ball retained');
+        assert(cues.join() === (run.failure ? 'crash' : ''), 'wrong crossing cue');
+      }
+    }
+  }
+});
+
+Deno.test('the yeti lumbers across from either side and roars once before the skier arrives', () => {
+  for (const direction of [-1, 1]) {
+    for (const fps of [10, 60]) {
+      const run = clearRun();
+      const yeti = run.crossing = new Crossing(2 * startSpeed, direction, direction * 4, startSpeed, 'yeti');
+      const dog = new Crossing(2 * startSpeed, direction, direction * 4, startSpeed);
+      const stride = (yeti.xAt(startSpeed) - yeti.x) * direction;
+      assert(stride > 0 && stride < Math.abs(dog.xAt(startSpeed) - dog.x) / 2, 'wrong pace');
+      const cues: Cue[] = [];
+      for (let frame = 0; frame < fps * 2.4; frame++) {
+        run.advance(1 / fps, 0, (cue, pan) => {
+          cues.push(cue);
+          if (cue === 'roar') assert(pan! * direction < 0, 'roar on wrong side');
+        });
+      }
+      assert(cues.join() === 'roar' && yeti.calledAt >= 0.34 && yeti.calledAt < 0.46, 'mistimed roar');
+      assert(!run.failure && !run.crossing, 'yeti blocked a clear line or stayed on the course');
+    }
+  }
+});
+
+Deno.test('the yeti can clip a ski between frames, with room for a near miss', () => {
+  for (const direction of [-1, 1]) {
+    for (const offset of [-2.7, -2.3, 0, 2.3, 2.7]) {
+      const run = clearRun();
+      run.crossing = new Crossing(20.5 * startSpeed * maxFrameTime, direction, offset, startSpeed, 'yeti');
+      for (let frame = 0; frame < 22; frame++) run.advance(maxFrameTime, 0, silent);
+      assert(run.failure === (Math.abs(offset) < 2.45 ? 'You hit the yeti!' : ''), 'wrong yeti collision');
+    }
+  }
+});
+
+Deno.test('only a five percent roll from level four can put a yeti in sight, with six levels between visits', () => {
+  const levelFour = firstGate + (3 * gatesPerLevel - 1) * gateSpacing;
+  const levelLength = gatesPerLevel * gateSpacing;
+  for (const roll of [0.049, 0.05]) {
+    const run = new Run(() => roll);
+    assert(run.crossing?.kind === 'dog', 'unexpected opening yeti');
+    const sightings: number[] = [];
+    // Jump ahead to each gate to exercise the real schedule on both sides
+    // of the probability threshold, independently of obstacle avoidance.
+    for (let i = 0; i < 80; i++) {
+      run.trees = [];
+      run.gifts = [];
+      run.obstacles = [];
+      run.snowman = run.flight = undefined;
+      const gate = run.gates[0];
+      run.player = { x: gate?.x ?? 0, s: (gate?.s ?? firstGate - 300) - 0.1 };
+      run.advance(0.02, 0, silent);
+      assert(!run.failure, run.failure);
+      if (run.crossing?.kind === 'yeti') {
+        const visibleAt = run.crossing.s - sightDistance;
+        if (sightings.at(-1) !== visibleAt) sightings.push(visibleAt);
+      }
+    }
+    if (roll === 0.05) {
+      assert(!sightings.length, 'yeti probability above five percent');
+    } else {
+      assert(sightings[0] >= levelFour && sightings[0] < levelFour + levelLength, 'wrong first level');
+      assert(sightings.length >= 2, 'yeti never returned');
+      for (let i = 1; i < sightings.length; i++) {
+        assert(sightings[i] - sightings[i - 1] >= 6 * levelLength, 'yetis too close together');
+      }
     }
   }
 });
@@ -408,6 +567,7 @@ Deno.test('reachable gates, level progression, bounded pools and a clean restart
   let previousX = 0, previousGate = firstGate - gateSpacing;
   let previousFlight = 0, jumps = 0, highJumps = 0;
   let crossings = 0, lastDirection = 0;
+  let lastBridge = -Infinity;
   const levels = 18;
   // Isolate slalom progression from obstacle avoidance. Keep trees in the
   // simulation so their recycling and difficulty increments still run.
@@ -423,6 +583,11 @@ Deno.test('reachable gates, level progression, bounded pools and a clean restart
         assert(jumps > 0 || gate.number <= 2, 'no early jump');
         const props = [...run.trees, ...run.gifts, ...run.obstacles];
         if (run.snowman) props.push(run.snowman);
+        if (gate.jump.bridge) {
+          assert(gate.number - lastBridge >= 8, 'streams too close together');
+          assert(props.every((p) => Math.abs(p.s - gate.s) >= bridgeHalfLength + 9), 'blocked stream');
+          lastBridge = gate.number;
+        }
         for (const p of props) {
           assert(
             p.s < gate.s - approachLength || p.s > gate.jump.end + 20 || Math.abs(p.x - gate.x) >= 22,
@@ -444,17 +609,17 @@ Deno.test('reachable gates, level progression, bounded pools and a clean restart
     for (const obstacle of run.obstacles) {
       if (obstacle.s - run.player.s < 15) obstacle.x = -49;
     }
-    if (run.dog && run.dog.s - run.player.s < 15) {
-      const { s, direction } = run.dog;
-      assert(!run.flight && gate.s - s > approachLength, 'dog in jump or gate');
+    if (run.crossing && run.crossing.s - run.player.s < 15) {
+      const { s, direction } = run.crossing;
+      assert(!run.flight && gate.s - s > approachLength, 'moving obstacle in jump or gate');
       const props = [...run.trees, ...run.gifts];
       if (run.snowman) props.push(run.snowman);
-      assert(props.every((p) => Math.abs(p.s - s) >= 10), 'obstacle on dog route');
+      assert(props.every((p) => Math.abs(p.s - s) >= 10), 'obstacle on crossing route');
       assert(run.obstacles.every((p) => Math.abs(p.s - s) >= 65), 'two hazards together');
-      assert(direction !== lastDirection, 'dog always enters from the same side');
+      assert(direction !== lastDirection, 'animals always enter from the same side');
       lastDirection = direction;
       crossings++;
-      run.dog = undefined;
+      run.crossing = undefined;
     }
     run.advance(0.05, steer, (event) => events.push(event));
     assert(!run.failure, run.failure);
@@ -467,10 +632,15 @@ Deno.test('reachable gates, level progression, bounded pools and a clean restart
   assert(events.filter((e) => e === 'level').length === levels, 'incorrect level cues');
   assert(jumps > 1 && events.filter((e) => e === 'land').length === jumps, 'incomplete jumps');
   assert(highJumps > 0 && highJumps < jumps / 2, 'missing or too frequent high jumps');
-  assert(crossings > 1 && crossings < run.passed / 3, 'missing or too frequent dog crossings');
+  assert(Number.isFinite(lastBridge), 'no bridge crossing');
+  assert(crossings > 1 && crossings < run.passed / 3, 'missing or too frequent animal crossings');
   assert(run.speed === startSpeed + levels * 2, 'incorrect speed');
   const fresh = newRun();
   assert(fresh.level === 1 && fresh.score === 0 && fresh.trees.length === 20, 'stale difficulty');
   assert(!fresh.flight && !fresh.jump && fresh.landingForce === 1, 'stale jump');
-  assert(fresh.dog?.barks === 0 && fresh.obstacles.every((o) => o.startledAt === undefined), 'stale warning');
+  assert(
+    fresh.crossing?.kind === 'dog' && fresh.crossing.calls === 0 &&
+      fresh.obstacles.every((o) => o.startledAt === undefined),
+    'stale warning',
+  );
 });

@@ -11,6 +11,7 @@ import {
   sightDistance,
 } from './course.ts';
 import { seededRandom } from './random.ts';
+import { snowSurface } from './stream.ts';
 
 function powderTexture() {
   const random = seededRandom(1229);
@@ -84,11 +85,11 @@ function shapeStrip(geometry: THREE.PlaneGeometry, start: number, jump?: Jump) {
     for (let j = 0; j < columns.length; j++) {
       const x = columns[j];
       const v = i * columns.length + j;
-      position.setXYZ(v, x, heightAt(x, s, jump), -z);
+      position.setXYZ(v, x, snowSurface(x, s, jump), -z);
       n.set(
-        heightAt(x - 0.5, s, jump) - heightAt(x + 0.5, s, jump),
+        snowSurface(x - 0.5, s, jump) - snowSurface(x + 0.5, s, jump),
         1,
-        heightAt(x, s + 0.5, jump) - heightAt(x, s - 0.5, jump),
+        snowSurface(x, s + 0.5, jump) - snowSurface(x, s - 0.5, jump),
       )
         .normalize();
       normal.setXYZ(v, n.x, n.y, n.z);
@@ -134,7 +135,7 @@ function takeoffPaint(scene: THREE.Scene) {
   scene.add(paint);
   let previous: Jump | undefined;
   return (distance: number, jump?: Jump) => {
-    paint.visible = !!jump && jump.s >= distance && jump.s - distance < sightDistance;
+    paint.visible = !!jump && !jump.bridge && jump.s >= distance && jump.s - distance < sightDistance;
     if (!jump || !paint.visible) return;
     paint.position.z = distance - jump.s;
     if (jump === previous) return;
@@ -212,7 +213,7 @@ export function contactShadows(scene: THREE.Scene) {
     polygonOffset: true,
     polygonOffsetFactor: -1,
   });
-  const patches = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), material, maxTrees + giftCount + 4);
+  const patches = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), material, maxTrees + giftCount + 6);
   patches.frustumCulled = false;
   scene.add(patches);
   const matrix = new THREE.Matrix4();
@@ -235,7 +236,12 @@ export function contactShadows(scene: THREE.Scene) {
     for (const tree of run.trees) shadow(tree, 2.65);
     for (const gift of run.gifts) shadow(gift, 1.64);
     for (const obstacle of run.obstacles) shadow(obstacle, obstacle.kind === 'groomer' ? 4.2 : 1.75);
-    if (run.dog) shadow(run.dog, 1.29);
+    const moving = run.crossing;
+    if (moving?.kind === 'snowball') {
+      shadow(moving.father, 1.48);
+      shadow(moving.child, 1.17);
+      shadow(moving, 1.58);
+    } else if (moving) shadow(moving, moving.kind === 'yeti' ? 2.35 : 1.29);
     if (run.snowman) shadow(run.snowman, 1.87);
     patches.instanceMatrix.needsUpdate = true;
   };
