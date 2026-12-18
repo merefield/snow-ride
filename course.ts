@@ -78,13 +78,21 @@ export interface Gate extends Point {
 }
 
 export interface TrailObstacle extends Point {
-  kind: 'skier' | 'groomer' | 'reindeer';
+  kind: 'skier' | 'groomer' | 'reindeer' | 'adventurer';
   startledAt?: number;
 }
 
 export const groomerYaw = (x: number) => (x < 0 ? -0.54 : 0.54);
+// The axe meets the round at this distance, before the adventurer looks up.
+export const chopDistance = 28;
+export const gruntDistance = 18;
 const callTimes = { dog: [1.42, 1.06, 0.18], yeti: [1.65] }; // Seconds before the skier passes.
-const nextObstacleKind = { skier: 'groomer', groomer: 'reindeer', reindeer: 'skier' } as const;
+const nextObstacleKind = {
+  skier: 'groomer',
+  groomer: 'reindeer',
+  reindeer: 'adventurer',
+  adventurer: 'skier',
+} as const;
 
 // The route is fixed before the creature comes into view. Its lateral position
 // depends only on progress down the run, never on which way the skier turns.
@@ -301,6 +309,8 @@ export type Cue =
   | 'land'
   | 'roar'
   | 'snort'
+  | 'chop'
+  | 'grunt'
   | 'bark'
   | 'scream'
   | 'horn';
@@ -340,10 +350,11 @@ export class Run {
   constructor(private random = seededRandom()) {
     // Vary the opening without adding an extra hazard to the first few seconds.
     const side = random() < 0.5 ? -1 : 1;
-    const grazing = random() < 0.5;
-    this.nextKind = grazing ? 'skier' : 'reindeer';
+    const roll = random();
+    const first = roll < 1 / 3 ? 'reindeer' : roll < 2 / 3 ? 'skier' : 'adventurer';
+    this.nextKind = first === 'skier' ? 'reindeer' : nextObstacleKind[first];
     this.obstacles = [
-      { kind: grazing ? 'reindeer' : 'skier', x: side * (4.5 + random() * 3), s: 141 },
+      { kind: first, x: side * (4.5 + random() * 3), s: 141 },
       { kind: 'groomer', x: -side * (10 + random() * 12), s: 260 + random() * 45 },
     ];
     this.crossingDirection = random() < 0.5 ? -1 : 1;
@@ -492,6 +503,23 @@ export class Run {
     if (this.trees.some((tree) => hits(tree, from, to, 2))) this.failure = 'You hit a tree!';
     if (this.snowman && hits(this.snowman, from, to, 1.5)) this.failure = 'You hit a snowman!';
     for (const obstacle of this.obstacles) {
+      if (obstacle.kind === 'adventurer') {
+        const ahead = obstacle.s - to.s;
+        const dx = obstacle.x - to.x;
+        if (obstacle.s - from.s > chopDistance && ahead <= chopDistance && Math.abs(dx) < 24) {
+          cue('chop', Math.max(-1, Math.min(1, dx / 12)));
+        }
+        if (
+          obstacle.startledAt === undefined && from.s < obstacle.s &&
+          ahead <= gruntDistance && Math.abs(dx) < 12
+        ) {
+          obstacle.startledAt = this.time;
+          cue('grunt', Math.max(-1, Math.min(1, dx / 8)));
+        }
+        // The stump and stacked firewood flank the adventurer.
+        if (hits(obstacle, from, to, 3, 1.45)) this.failure = 'You hit the adventurer!';
+        continue;
+      }
       if (obstacle.kind === 'reindeer') {
         // A half-second lead lets the deer look up before it leaves a tall
         // phone screen, even on a near miss at the edge of its hearing range.

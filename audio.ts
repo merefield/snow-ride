@@ -10,7 +10,7 @@ import {
   snowballRadius,
   startSpeed,
 } from './course.ts';
-import { animalCall, rotorLoop, startledCry, yetiRoar } from './effects.ts';
+import { animalCall, annoyedGrunt, rotorLoop, startledCry, woodChop, yetiRoar } from './effects.ts';
 
 // The whoosh follows the gap under the skis, including the slope of the
 // snow or bridge. Pitch falls away on descent even at the same height.
@@ -71,6 +71,8 @@ export class SkiAudio {
       bark: { buffer: animalCall(ctx, 'bark'), level: 0.26 },
       snort: { buffer: animalCall(ctx, 'snort'), level: 0.31 },
       roar: { buffer: yetiRoar(ctx), level: 0.36 },
+      chop: { buffer: woodChop(ctx), level: 0.41 },
+      grunt: { buffer: annoyedGrunt(ctx), level: 0.36 },
     };
   }
 
@@ -280,6 +282,8 @@ export class SkiAudio {
       case 'roar':
       case 'bark':
       case 'snort':
+      case 'chop':
+      case 'grunt':
       case 'scream': {
         const call = this.calls[cue];
         const voice = this.ctx.createBufferSource();

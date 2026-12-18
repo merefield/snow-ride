@@ -235,7 +235,9 @@ export function contactShadows(scene: THREE.Scene) {
     }
     for (const tree of run.trees) shadow(tree, 2.65);
     for (const gift of run.gifts) shadow(gift, 1.64);
-    for (const obstacle of run.obstacles) shadow(obstacle, obstacle.kind === 'groomer' ? 4.2 : 1.75);
+    for (const obstacle of run.obstacles) {
+      shadow(obstacle, obstacle.kind === 'groomer' ? 4.2 : obstacle.kind === 'adventurer' ? 2.7 : 1.75);
+    }
     const moving = run.crossing;
     if (moving?.kind === 'snowball') {
       shadow(moving.father, 1.48);
