@@ -1,6 +1,7 @@
 import THREE from './deps_client.ts';
-import { groomerYaw, heightAt, sightDistance, type TrailObstacle } from './course.ts';
-import { Model } from './models.ts';
+import { groomerYaw, halfWidth, heightAt, type Run, sightDistance } from './course.ts';
+import { Model, part } from './models.ts';
+import { grazingReindeer, runningDog } from './wildlife.ts';
 
 const ink = 0x192743;
 const white = 0xfff9ef;
@@ -8,12 +9,6 @@ const pink = 0xfa196a;
 const plum = 0x492964;
 const aqua = 0x00cdd5;
 const steel = 0x63758c;
-
-function part(model: Model, material: THREE.Material) {
-  const mesh = new THREE.Mesh(model.build(), material);
-  mesh.castShadow = mesh.receiveShadow = true;
-  return mesh;
-}
 
 // Skis across the fall line, knees flexed, weight on the downhill ski.
 function legs() {
@@ -206,25 +201,46 @@ function groomer(material: THREE.Material) {
 export function trailObstacles(scene: THREE.Scene, material: THREE.Material) {
   const skier = stoppedSkier(material);
   const cat = groomer(material);
-  scene.add(skier.group, cat.group);
-  return (obstacles: TrailObstacle[], x: number, distance: number, time: number) => {
+  const deer = grazingReindeer(material);
+  const dog = runningDog(material);
+  const models = { skier: skier.group, groomer: cat.group, reindeer: deer.group };
+  scene.add(skier.group, cat.group, deer.group, dog.group, dog.tracks);
+
+  function place(model: THREE.Group, x: number, s: number, ahead: number, yaw: number) {
+    model.visible = true;
+    model.position.set(x, heightAt(x, s), -ahead);
+    model.rotation.set(
+      (heightAt(x, s + 1) - heightAt(x, s - 1)) / 2,
+      yaw,
+      (heightAt(x + 1, s) - heightAt(x - 1, s)) / 2,
+      'ZXY',
+    );
+  }
+
+  return (run: Run, distance: number) => {
+    const { obstacles, player, time } = run;
     skier.group.visible = cat.group.visible = false;
+    deer.group.visible = dog.group.visible = dog.tracks.visible = false;
     for (const obstacle of obstacles) {
       const ahead = obstacle.s - distance;
       if (ahead > sightDistance || ahead < -6) continue;
-      const isSkier = obstacle.kind === 'skier';
-      const model = isSkier ? skier.group : cat.group;
-      const { x: lateral, s } = obstacle;
-      model.visible = true;
-      model.position.set(lateral, heightAt(lateral, s), -ahead);
-      model.rotation.set(
-        (heightAt(lateral, s + 1) - heightAt(lateral, s - 1)) / 2,
-        isSkier ? 0.13 * Math.sign(lateral) : groomerYaw(lateral),
-        (heightAt(lateral + 1, s) - heightAt(lateral - 1, s)) / 2,
-        'ZXY',
-      );
-      if (isSkier) skier.pose(x - lateral, ahead, time, !!obstacle.startled);
-      else cat.flash(time);
+      const { kind, x, s, startledAt } = obstacle;
+      if (kind === 'reindeer') {
+        place(models[kind], x, s, ahead, x < 0 ? -0.28 : Math.PI + 0.28);
+        deer.pose(time, startledAt, x < 0 ? 1 : -1);
+      } else if (kind === 'skier') {
+        place(models[kind], x, s, ahead, 0.13 * Math.sign(x));
+        skier.pose(player.x - x, ahead, time, startledAt !== undefined);
+      } else {
+        place(models[kind], x, s, ahead, groomerYaw(x));
+        cat.flash(time);
+      }
+    }
+    const crossing = run.dog;
+    if (crossing && crossing.s - distance < sightDistance && Math.abs(crossing.x) < halfWidth + 7) {
+      place(dog.group, crossing.x, crossing.s, crossing.s - distance, crossing.direction > 0 ? 0 : Math.PI);
+      dog.tracks.visible = true;
+      dog.pose(crossing, time);
     }
   };
 }

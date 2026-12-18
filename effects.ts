@@ -10,25 +10,60 @@ function smooth(value: number) {
   return t * t * (3 - 2 * t);
 }
 
+function formant(frequency: number, width: number) {
+  const r = Math.exp(-Math.PI * width / rate);
+  const feedback = 2 * r * Math.cos(tau * frequency / rate);
+  let a = 0, b = 0, prev = 0, older = 0;
+  return (input: number) => {
+    const next = (1 - r) * (input - older) + feedback * a - r * r * b;
+    older = prev;
+    prev = input;
+    b = a;
+    a = next;
+    return next;
+  };
+}
+
+// A rising woof that falls away quickly as the mouth closes, or a lower
+// grunt breaking into a flutter of air through the reindeer's nostrils.
+export function animalCall(ctx: BaseAudioContext, call: 'bark' | 'snort') {
+  const bark = call === 'bark';
+  const duration = bark ? 0.25 : 0.53;
+  const sound = ctx.createBuffer(1, Math.floor(duration * rate), rate);
+  const samples = sound.getChannelData(0);
+  const random = seededRandom(bark ? 542 : 378);
+  const throat = bark ? formant(632, 260) : formant(455, 182);
+  const mouth = bark ? formant(1190, 266) : formant(711, 173);
+  const breath = bark ? formant(2460, 980) : formant(1422, 568);
+  let cycle = 0, jitter = 0, peak = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / rate;
+    const noise = 2 * random() - 1;
+    jitter = jitter * 0.93 + noise * 0.07;
+    const pitch = bark
+      ? 207 + 161 * smooth(t / 0.038) - 210 * smooth((t - 0.044) / 0.114)
+      : 141 + 60 * smooth(t / 0.084) - 86 * smooth(t / 0.31);
+    cycle += pitch * (1 + jitter * 0.65) / rate;
+    const pulse = Math.max(0, Math.sin(tau * cycle)) ** 3 * (1 + 0.45 * Math.cos(Math.PI * cycle));
+    const flutter = bark ? 1 : 0.89 + 0.11 * Math.sin(tau * t * (32 - 9 * t));
+    const voiced = bark ? 1.25 : 1.5 - 1.28 * smooth((t - 0.1) / 0.13);
+    const voice = (pulse * voiced + noise * 0.57) * flutter;
+    const tone = throat(voice) + mouth(voice) * 0.56 + breath(noise) * (bark ? 0.18 : 0.62) * flutter;
+    const release = bark ? 0.055 : 0.081;
+    const level = smooth(t / (bark ? 0.014 : 0.035)) * (1 - smooth((t - release) / (duration - release)));
+    samples[i] = Math.tanh(tone * 1.48) * level;
+    peak = Math.max(peak, Math.abs(samples[i]));
+  }
+  for (let i = 0; i < samples.length; i++) samples[i] /= peak;
+  return sound;
+}
+
 // A short, pitched "aah!". Shape a slightly irregular glottal pulse and
 // breath noise with the parallel resonances of an open vowel.
 export function startledCry(ctx: BaseAudioContext) {
   const sound = ctx.createBuffer(1, Math.floor(0.82 * rate), rate);
   const samples = sound.getChannelData(0);
   const random = seededRandom(734);
-  function formant(frequency: number, width: number) {
-    const r = Math.exp(-Math.PI * width / rate);
-    const feedback = 2 * r * Math.cos(tau * frequency / rate);
-    let a = 0, b = 0, prev = 0, older = 0;
-    return (input: number) => {
-      const next = (1 - r) * (input - older) + feedback * a - r * r * b;
-      older = prev;
-      prev = input;
-      b = a;
-      a = next;
-      return next;
-    };
-  }
   const low = formant(940, 240), mid = formant(1520, 290);
   const high = formant(3040, 370), air = formant(4340, 510);
   let cycle = 0, jitter = 0, peak = 0;

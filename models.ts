@@ -1,7 +1,7 @@
 import THREE from './deps_client.ts';
 import { seededRandom } from './random.ts';
 
-type Vec = [number, number, number];
+export type Vec = [number, number, number];
 const up = new THREE.Vector3(0, 1, 0);
 
 // Bake the coloured parts of a prop into one geometry, so a whole tree,
@@ -65,6 +65,12 @@ export class Model {
     geometry.setAttribute('normal', new THREE.Float32BufferAttribute(this.normals, 3));
     return geometry;
   }
+}
+
+export function part(model: Model, material: THREE.Material) {
+  const mesh = new THREE.Mesh(model.build(), material);
+  mesh.castShadow = mesh.receiveShadow = true;
+  return mesh;
 }
 
 /** Irregular whorls of drooping boughs with individual overhanging snow caps. */

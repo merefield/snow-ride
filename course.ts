@@ -27,7 +27,6 @@ export const approachLength = 36;
 export const backslopeLength = 18;
 const lipHalfWidth = 9;
 const jumpHalfWidth = 2 * lipHalfWidth;
-const arcHeight = 3.75;
 export const firstLift = 350;
 export const liftSpacing = 800;
 
@@ -54,10 +53,10 @@ export function cameraPitch(x: number, s: number) {
 
 // The knees absorb the impact, extend a little past neutral, then settle.
 // Only the viewpoint moves. The skis stay on the surface after touchdown.
-export function landingDip(seconds: number) {
+export function landingDip(seconds: number, force = 1) {
   if (seconds <= 0 || seconds >= landingDuration) return 0;
   const t = seconds / landingDuration;
-  return 0.6 * Math.sin(2 * Math.PI * t) * (1 - t) ** 2;
+  return 0.6 * force * Math.sin(2 * Math.PI * t) * (1 - t) ** 2;
 }
 
 export interface Point {
@@ -71,11 +70,36 @@ export interface Gate extends Point {
 }
 
 export interface TrailObstacle extends Point {
-  kind: 'skier' | 'groomer';
-  startled?: boolean;
+  kind: 'skier' | 'groomer' | 'reindeer';
+  startledAt?: number;
 }
 
 export const groomerYaw = (x: number) => (x < 0 ? -0.54 : 0.54);
+const barkTimes = [1.42, 1.06, 0.18]; // Seconds before the skier passes.
+const nextObstacleKind = { skier: 'groomer', groomer: 'reindeer', reindeer: 'skier' } as const;
+
+// The route is fixed before the dog comes into view. Its lateral position
+// depends only on progress down the run, never on which way the skier turns.
+export class CrossingDog implements Point {
+  x: number;
+  barkedAt = -Infinity;
+  barks = 0;
+  private readonly slope: number;
+
+  constructor(
+    readonly s: number,
+    readonly direction: number,
+    readonly crossingX: number,
+    speed: number,
+  ) {
+    this.slope = direction * 15 / speed;
+    this.x = this.xAt(0);
+  }
+
+  xAt(distance: number) {
+    return this.crossingX + this.slope * (distance - this.s);
+  }
+}
 
 /** A rounded mound underneath the flags and a parabolic arc to the snow
  * beyond. The lip is level across the whole opening, with tapered shoulders. */
@@ -83,11 +107,15 @@ export class Jump {
   readonly length: number;
   readonly end: number;
   readonly ringS: number;
+  readonly lip: number;
+  private readonly arcHeight: number;
   collected = false;
 
-  constructor(readonly x: number, readonly s: number, speed: number) {
+  constructor(readonly x: number, readonly s: number, speed: number, readonly high = false) {
     // Keep the landing well inside this gate interval even on fast levels.
-    this.length = Math.min(88, speed * 1.32);
+    this.lip = high ? 5.8 : takeoffHeight;
+    this.arcHeight = high ? 7.5 : 3.75;
+    this.length = high ? Math.min(114, speed * 1.8) : Math.min(88, speed * 1.32);
     this.end = s + this.length;
     this.ringS = s + this.length / 2;
   }
@@ -98,11 +126,11 @@ export class Jump {
     if (d <= -approachLength || d >= backslopeLength || side >= 1) return 0;
     // Match the tangent of the flight path at the lip, allowing for the
     // underlying slope. A cubic on either side blends back into the snow.
-    const rise = heightAt(x, this.end) - heightAt(x, this.s) - takeoffHeight;
-    const slope = (rise + 4 * arcHeight) / this.length -
+    const rise = heightAt(x, this.end) - heightAt(x, this.s) - this.lip;
+    const slope = (rise + 4 * this.arcHeight) / this.length -
       (heightAt(x, this.s + 0.5) - heightAt(x, this.s - 0.5));
     const t = d < 0 ? -d / approachLength : d / backslopeLength;
-    const mound = (1 - t) ** 2 * (takeoffHeight * (1 + 2 * t) + slope * d);
+    const mound = (1 - t) ** 2 * (this.lip * (1 + 2 * t) + slope * d);
     return mound * (1 - side * side * (3 - 2 * side));
   }
 
@@ -110,8 +138,8 @@ export class Jump {
     const t = Math.max(0, Math.min(1, (s - this.s) / this.length));
     // Aim at the landing elevation on the skier's current line. Intervening
     // terrain undulations must not bend the trajectory in mid-air.
-    const start = heightAt(x, this.s) + takeoffHeight;
-    return start + t * (heightAt(x, this.end) - start) + 4 * arcHeight * t * (1 - t);
+    const start = heightAt(x, this.s) + this.lip;
+    return start + t * (heightAt(x, this.end) - start) + 4 * this.arcHeight * t * (1 - t);
   }
 }
 
@@ -159,14 +187,15 @@ const openingTrees = [
 
 const openingGifts = [[-2.65, 14], [0.8, 37], [-6.7, 74], [12, 129]];
 
-// Test the entire path travelled in one frame. A single dropped frame can
-// otherwise step straight through a gift or tree.
-function hits(p: Point, from: Point, to: Point, radius: number) {
-  if (p.s < from.s - radius || p.s > to.s + radius) return false;
-  const dx = to.x - from.x;
-  const ds = to.s - from.s;
-  const t = Math.min(1, Math.max(0, ((p.x - from.x) * dx + (p.s - from.s) * ds) / (dx * dx + ds * ds || 1)));
-  return (from.x + dx * t - p.x) ** 2 + (from.s + ds * t - p.s) ** 2 < radius ** 2;
+// Sweep in the obstacle's frame of reference so even a dog running across
+// the skis between two frames can be hit. Scale the long axis for broadside animals.
+function hits(p: Point, from: Point, to: Point, radius: number, depth = radius, travel = 0) {
+  if (p.s < from.s - depth || p.s > to.s + depth) return false;
+  const scale = radius / depth;
+  const x = from.x - p.x, s = (from.s - p.s) * scale;
+  const dx = to.x - from.x - travel, ds = (to.s - from.s) * scale;
+  const t = Math.min(1, Math.max(0, -(x * dx + s * ds) / (dx * dx + ds * ds || 1)));
+  return (x + dx * t) ** 2 + (s + ds * t) ** 2 < radius ** 2;
 }
 
 // The wide blade sticks out ahead of the tracks. Test the swept path in
@@ -203,6 +232,8 @@ export type Cue =
   | 'launch'
   | 'ring'
   | 'land'
+  | 'snort'
+  | 'bark'
   | 'scream'
   | 'horn';
 type Play = (cue: Cue, side?: number) => void;
@@ -222,10 +253,14 @@ export class Run {
   gates: Gate[] = [];
   snowman?: Point = { x: 4.6, s: 16 };
   obstacles: TrailObstacle[];
+  dog?: CrossingDog;
   flight?: Jump;
   landedAt = -Infinity;
+  landingForce = 1;
   private nextObstacle = 520;
-  private nextKind: TrailObstacle['kind'] = 'skier';
+  private nextKind: TrailObstacle['kind'];
+  private nextDog = 0;
+  private dogDirection: number;
   private lastJump = 0;
   private nextSnowman = 15;
   private nextGate = firstGate;
@@ -233,12 +268,16 @@ export class Run {
   private gateNumber = 0;
 
   constructor(private random = seededRandom()) {
-    // Introduce the two hazards on opposite sides of a clear centre line.
+    // Vary the opening without adding an extra hazard to the first few seconds.
     const side = random() < 0.5 ? -1 : 1;
+    const grazing = random() < 0.5;
+    this.nextKind = grazing ? 'skier' : 'reindeer';
     this.obstacles = [
-      { kind: 'skier', x: side * (4.5 + random() * 3), s: 141 },
+      { kind: grazing ? 'reindeer' : 'skier', x: side * (4.5 + random() * 3), s: 141 },
       { kind: 'groomer', x: -side * (10 + random() * 12), s: 260 + random() * 45 },
     ];
+    this.dogDirection = random() < 0.5 ? -1 : 1;
+    this.addDog(445 + 55 * random(), 0, startSpeed);
     while (this.trees.length < 20) this.trees.push(this.spawn());
     while (this.gifts.length < giftCount) this.gifts.push(this.spawn());
   }
@@ -259,6 +298,8 @@ export class Run {
 
   private spawn(kind?: TrailObstacle['kind']) {
     const available = (x: number, s: number) => {
+      // Keep the full width of the dog's crossing clear.
+      if (this.dog && Math.abs(this.dog.s - s) < (kind ? 65 : 10)) return false;
       const nearby = (p: Point) => Math.abs(p.x - x) < (kind ? 7 : 4) && Math.abs(p.s - s) < (kind ? 10 : 6);
       const blocked = this.gates.some((g) => {
         if (g.jump) {
@@ -286,6 +327,15 @@ export class Run {
     }
   }
 
+  private addDog(s: number, line: number, speed: number) {
+    const direction = this.dogDirection;
+    // Most dogs will already have crossed the intended line by a few metres.
+    const x = Math.max(-26, Math.min(26, line + direction * (3.5 + this.random() * 4.5)));
+    this.dog = new CrossingDog(s, direction, x, speed);
+    this.dogDirection = -direction;
+    this.nextDog = s + 750 + this.random() * 500;
+  }
+
   private addGate() {
     const number = ++this.gateNumber;
     const speed = speedAfter(number - 1);
@@ -304,8 +354,12 @@ export class Run {
     this.gateX = min + this.random() * (max - min);
     const gate: Gate = { x: this.gateX, s: this.nextGate, number };
     if (mogul) {
-      gate.jump = new Jump(gate.x, gate.s, speed);
+      gate.jump = new Jump(gate.x, gate.s, speed, this.random() < 0.18);
       this.lastJump = number;
+    } else if (gate.s >= this.nextDog) {
+      // Plan at gate generation time, before trees are planted here. Never
+      // put a crossing in the landing zone or on the next gate's approach.
+      this.addDog(gate.s + 82 + this.random() * 36, gate.x, speedAfter(number));
     }
     this.gates.push(gate);
     this.nextGate += gateSpacing;
@@ -343,17 +397,31 @@ export class Run {
     }
     if (to.s >= this.nextObstacle) {
       this.obstacles.push({ ...this.spawn(this.nextKind), kind: this.nextKind });
-      this.nextKind = this.nextKind === 'skier' ? 'groomer' : 'skier';
-      this.nextObstacle += 380 + this.random() * 240;
+      this.nextKind = nextObstacleKind[this.nextKind];
+      this.nextObstacle += 320 + this.random() * 180;
     }
 
     if (this.trees.some((tree) => hits(tree, from, to, 2))) this.failure = 'You hit a tree!';
     if (this.snowman && hits(this.snowman, from, to, 1.5)) this.failure = 'You hit a snowman!';
     for (const obstacle of this.obstacles) {
+      if (obstacle.kind === 'reindeer') {
+        // A half-second lead lets the deer look up before it leaves a tall
+        // phone screen, even on a near miss at the edge of its hearing range.
+        const ahead = obstacle.s - to.s;
+        if (
+          obstacle.startledAt === undefined && from.s < obstacle.s &&
+          ahead <= Math.min(40, this.speed * 0.55) && Math.abs(obstacle.x - to.x) < 8
+        ) {
+          obstacle.startledAt = this.time;
+          cue('snort', Math.max(-1, Math.min(1, (obstacle.x - to.x) / 8)));
+        }
+        if (hits(obstacle, from, to, 2.05, 1.18)) this.failure = 'You hit a reindeer!';
+        continue;
+      }
       const skier = obstacle.kind === 'skier';
       const radius = skier ? 6.5 : 9;
-      if (!obstacle.startled && hits(obstacle, from, to, radius)) {
-        obstacle.startled = true;
+      if (obstacle.startledAt === undefined && hits(obstacle, from, to, radius)) {
+        obstacle.startledAt = this.time;
         cue(skier ? 'scream' : 'horn', Math.max(-1, Math.min(1, (obstacle.x - to.x) / radius)));
       }
       if (skier ? hits(obstacle, from, to, 1.65) : hitsGroomer(obstacle, from, to)) {
@@ -361,6 +429,20 @@ export class Run {
       }
     }
     if (this.obstacles[0]?.s < to.s - 15) this.obstacles.shift();
+    const dog = this.dog;
+    if (dog) {
+      dog.x = dog.xAt(from.s);
+      const nextX = dog.xAt(to.s);
+      if (hits(dog, from, to, 1.72, 0.98, nextX - dog.x)) this.failure = 'You hit a dog!';
+      dog.x = nextX;
+      const ahead = dog.s - to.s;
+      if (dog.barks < barkTimes.length && ahead > 0 && ahead <= this.speed * barkTimes[dog.barks]) {
+        dog.barkedAt = this.time;
+        dog.barks++;
+        cue('bark', Math.max(-1, Math.min(1, (dog.x - to.x) / 17)));
+      }
+      if (ahead < -15) this.dog = undefined;
+    }
     const gate = this.gates[0];
     if (gate && gate.s <= to.s) {
       const crossing = from.x + (to.x - from.x) * (gate.s - from.s) / (to.s - from.s);
@@ -394,6 +476,7 @@ export class Run {
         }
       }
       if (to.s >= end) {
+        this.landingForce = this.flight.high ? 1.45 : 1;
         this.flight = undefined;
         this.landedAt = this.time;
         cue('land');

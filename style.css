@@ -205,6 +205,7 @@ kbd:nth-of-type(even) { margin-right: .25em; }
 }
 #direction svg { display: block; }
 #direction.jump path { fill: #007aeb; }
+#direction.high path { fill: #891ded; }
 .overlay {
   background: #06294766;
   display: flex;

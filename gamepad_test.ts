@@ -76,3 +76,22 @@ Deno.test('only the active controller feels a landing and rumble failures are ha
   await controls.land();
   assert(pulses.join() === '1,0', 'rumble on an idle or disconnected controller');
 });
+
+Deno.test('a higher landing gives a stronger, longer controller pulse', async () => {
+  const controls = new GamepadControls();
+  const pulses: GamepadEffectParameters[] = [];
+  const vibrationActuator = {
+    playEffect: (_type: string, params: GamepadEffectParameters = {}) => {
+      pulses.push(params);
+      return Promise.resolve('complete' as const);
+    },
+  };
+  controls.read([{ ...pad(0, true), vibrationActuator }], () => {});
+  await controls.land();
+  await controls.land(1.45);
+  const [normal, high] = pulses;
+  assert(high.duration! > normal.duration!, 'same duration');
+  for (const motor of ['strongMagnitude', 'weakMagnitude'] as const) {
+    assert(high[motor]! > normal[motor]! && high[motor]! <= 1, 'invalid rumble strength');
+  }
+});

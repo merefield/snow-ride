@@ -110,7 +110,7 @@ function takeoffPaint(scene: THREE.Scene) {
   canvas.width = 384;
   canvas.height = 768;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#0072dbb8';
+  ctx.fillStyle = '#ffffffb8';
   for (const x of [48, 328]) ctx.fillRect(x, 0, 8, 562);
   ctx.fillRect(48, 0, 288, 12);
   for (let i = 0; i < 3; i++) {
@@ -139,6 +139,7 @@ function takeoffPaint(scene: THREE.Scene) {
     paint.position.z = distance - jump.s;
     if (jump === previous) return;
     previous = jump;
+    paint.material.color.setHex(jump.high ? 0x831dea : 0x0072db);
     const { position, uv } = geometry.attributes;
     for (let i = 0; i < position.count; i++) {
       const x = Math.round(jump.x / 2) * 2 + 12 - 2 * (i % 13);
@@ -211,7 +212,7 @@ export function contactShadows(scene: THREE.Scene) {
     polygonOffset: true,
     polygonOffsetFactor: -1,
   });
-  const patches = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), material, maxTrees + giftCount + 3);
+  const patches = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), material, maxTrees + giftCount + 4);
   patches.frustumCulled = false;
   scene.add(patches);
   const matrix = new THREE.Matrix4();
@@ -233,7 +234,8 @@ export function contactShadows(scene: THREE.Scene) {
     }
     for (const tree of run.trees) shadow(tree, 2.65);
     for (const gift of run.gifts) shadow(gift, 1.64);
-    for (const obstacle of run.obstacles) shadow(obstacle, obstacle.kind === 'skier' ? 1.75 : 4.2);
+    for (const obstacle of run.obstacles) shadow(obstacle, obstacle.kind === 'groomer' ? 4.2 : 1.75);
+    if (run.dog) shadow(run.dog, 1.29);
     if (run.snowman) shadow(run.snowman, 1.87);
     patches.instanceMatrix.needsUpdate = true;
   };
