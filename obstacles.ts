@@ -1,9 +1,10 @@
 import { logSplitter } from './adventurer.ts';
+import { boundingAnimal } from './bounds.ts';
 import THREE from './deps_client.ts';
 import { groomerYaw, halfWidth, heightAt, type Run, sightDistance } from './course.ts';
 import { snowballFamily } from './family.ts';
 import { Model, part } from './models.ts';
-import { grazingReindeer, runningDog } from './wildlife.ts';
+import { grazingReindeer, runningCanine } from './wildlife.ts';
 import { lumberingYeti } from './yeti.ts';
 
 const ink = 0x192743;
@@ -205,7 +206,13 @@ export function trailObstacles(scene: THREE.Scene, material: THREE.Material) {
   const skier = stoppedSkier(material);
   const cat = groomer(material);
   const deer = grazingReindeer(material);
-  const dog = runningDog(material);
+  const animals = {
+    dog: runningCanine(material, 'dog'),
+    stBernard: runningCanine(material, 'stBernard'),
+    fox: runningCanine(material, 'fox'),
+    bear: boundingAnimal(material, 'bear'),
+    hare: boundingAnimal(material, 'hare'),
+  };
   const yeti = lumberingYeti(material);
   const family = snowballFamily(material);
   const adventurer = logSplitter(material);
@@ -215,8 +222,7 @@ export function trailObstacles(scene: THREE.Scene, material: THREE.Material) {
     deer.group,
     adventurer.group,
     family.group,
-    dog.group,
-    dog.tracks,
+    ...Object.values(animals).flatMap(({ group, tracks }) => [group, tracks]),
     yeti.group,
     yeti.tracks,
   ];
@@ -266,9 +272,10 @@ export function trailObstacles(scene: THREE.Scene, material: THREE.Material) {
         yeti.tracks.visible = true;
         yeti.pose(crossing, time, player.x - x, s - distance);
       } else {
-        place(dog.group, x, s, s - distance, direction > 0 ? 0 : Math.PI);
-        dog.tracks.visible = true;
-        dog.pose(crossing, time);
+        const animal = animals[crossing.kind];
+        place(animal.group, x, s, s - distance, direction > 0 ? 0 : Math.PI);
+        animal.tracks.visible = true;
+        animal.pose(crossing, time);
       }
     }
   };

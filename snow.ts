@@ -13,6 +13,8 @@ import {
 import { seededRandom } from './random.ts';
 import { snowSurface } from './stream.ts';
 
+const shadowRadius = { dog: 1.29, stBernard: 1.83, fox: 1.12, hare: 0.78, bear: 2.36, yeti: 2.35 };
+
 function powderTexture() {
   const random = seededRandom(1229);
   const canvas = document.createElement('canvas');
@@ -243,7 +245,9 @@ export function contactShadows(scene: THREE.Scene) {
       shadow(moving.father, 1.48);
       shadow(moving.child, 1.17);
       shadow(moving, 1.58);
-    } else if (moving) shadow(moving, moving.kind === 'yeti' ? 2.35 : 1.29);
+    } else if (moving) {
+      shadow(moving, shadowRadius[moving.kind]);
+    }
     if (run.snowman) shadow(run.snowman, 1.87);
     patches.instanceMatrix.needsUpdate = true;
   };

@@ -24,6 +24,23 @@ function formant(frequency: number, width: number) {
   };
 }
 
+// A landing is one point on the snow. Keep the crunch mono until it is
+// panned to the paw, with a low descending thump under the heavier step.
+export function pawImpact(ctx: BaseAudioContext, kind: 'bear' | 'hare') {
+  const heavy = kind === 'bear';
+  const sound = ctx.createBuffer(1, rate * (heavy ? 0.32 : 0.117), rate);
+  const samples = sound.getChannelData(0);
+  const random = seededRandom(660);
+  const snow = heavy ? formant(843, 1140) : formant(2360, 1970);
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / rate;
+    const thump = heavy ? Math.sin(tau * (49 * t + 2 * (1 - Math.exp(-46 * t)))) * Math.exp(-23 * t) : 0;
+    const crunch = snow(random() * 2 - 1) * (Math.exp(-67 * t) + 0.57 * Math.exp(-97 * Math.abs(t - 0.028)));
+    samples[i] = Math.tanh(thump + 1.83 * crunch) * smooth(t / 0.004);
+  }
+  return sound;
+}
+
 // A short attack, the hollow knock of the stump and a second crack
 // as the fibres give way. Let the lower notes ring a little longer.
 export function woodChop(ctx: BaseAudioContext) {
