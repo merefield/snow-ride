@@ -150,7 +150,7 @@ export class SkiAudio {
     this.edge.volume.gain.setTargetAtTime(sliding ? 0.19 * turn * pace : 0, t, 0.055);
     const water = Math.max(0, 1 - Math.abs(streamAhead) / 78);
     this.rapids.filter.frequency.setTargetAtTime(720 + 1520 * water + 180 * Math.sin(11 * t), t, 0.07);
-    this.rapids.volume.gain.setTargetAtTime((flight ? 0.19 : 0.31) * water ** 2, t, 0.085);
+    this.rapids.volume.gain.setTargetAtTime((flight ? 0.38 : 0.62) * water ** 2, t, 0.085);
     if (this.roar && crossing?.kind === 'yeti') {
       const dx = crossing.x - player.x;
       const pan = dx / Math.hypot(dx, 4, 0.29 * (crossing.s - player.s));
