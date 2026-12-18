@@ -11,7 +11,7 @@ const gateLookahead = spawnRange + 50;
 export const firstGate = gateSpacing + gateLookahead;
 export const gatesPerLevel = 5;
 export const sightDistance = 265;
-export const startSpeed = 50;
+export const startSpeed = 55;
 export const steerSpeed = 20;
 export const maxFrameTime = 0.1;
 export const maxTrees = 150;
@@ -22,6 +22,7 @@ export const airSteering = 0.22;
 export const ringRadius = 2.8;
 export const ringBonus = 15;
 export const takeoffHeight = 3.6;
+export const landingDuration = 0.54;
 export const approachLength = 36;
 export const backslopeLength = 18;
 const lipHalfWidth = 9;
@@ -49,6 +50,14 @@ export function heightAt(x: number, s: number, jump?: Jump): number {
 export function cameraPitch(x: number, s: number) {
   // Average the grade ahead instead of pitching over every change in the snow.
   return 0.68 * Math.atan((heightAt(x, s + 24) - heightAt(x, s - 6)) / 30);
+}
+
+// The knees absorb the impact, extend a little past neutral, then settle.
+// Only the viewpoint moves. The skis stay on the surface after touchdown.
+export function landingDip(seconds: number) {
+  if (seconds <= 0 || seconds >= landingDuration) return 0;
+  const t = seconds / landingDuration;
+  return 0.6 * Math.sin(2 * Math.PI * t) * (1 - t) ** 2;
 }
 
 export interface Point {
@@ -128,8 +137,7 @@ export function rescueFlight({ x, s }: Point) {
   return { x: lateral, y, ahead, yaw, dx: lateral - x };
 }
 
-// Let the skier see the whole opening stretch while keeping the original
-// four seconds to get comfortable before a hazard can reach the centre.
+// Keep the centre clear through the opening stretch before random trees appear.
 const openingTrees = [
   [-10.8, 10],
   [11, 11.5],
@@ -151,8 +159,8 @@ const openingTrees = [
 
 const openingGifts = [[-2.65, 14], [0.8, 37], [-6.7, 74], [12, 129]];
 
-// Test the entire path travelled in one frame. At 50+ m/s a single dropped
-// frame can otherwise step straight through a gift or tree.
+// Test the entire path travelled in one frame. A single dropped frame can
+// otherwise step straight through a gift or tree.
 function hits(p: Point, from: Point, to: Point, radius: number) {
   if (p.s < from.s - radius || p.s > to.s + radius) return false;
   const dx = to.x - from.x;

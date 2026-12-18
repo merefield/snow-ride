@@ -10,6 +10,7 @@ import {
   halfWidth,
   heightAt,
   type Jump,
+  landingDuration,
   ringRadius,
   type Run,
   sightDistance,
@@ -280,11 +281,14 @@ function ski() {
   return result;
 }
 
-// Spray starts where the shovel meets the snow. Each fleck follows a short
-// arc out of the turn and back past the skier. No per-frame particle pool.
+// The first points loop while carving. Draw the extra powder only during
+// touchdown, using the same buffer and draw call on each ski.
+const carvingFlecks = 96;
+const landingFlecks = 288;
+
 function spray() {
   const random = seededRandom(134);
-  const seeds = Float32Array.from({ length: 96 * 3 }, random);
+  const seeds = Float32Array.from({ length: (carvingFlecks + landingFlecks) * 3 }, random);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(seeds, 3));
   const material = new THREE.ShaderMaterial({
@@ -297,24 +301,47 @@ function spray() {
       uniform float time;
       uniform float resolution;
       varying vec4 color;
+      varying float softness;
       void main() {
+        if (gl_VertexID >= ${carvingFlecks}) {
+          // Throw snow off the outside edge of each ski. Stagger the release
+          // and let the larger, softer clouds expand behind the ice crystals.
+          float side = sign(modelMatrix[3].x - cameraPosition.x);
+          vec3 seed = fract(position + max(0.,side)*vec3(.44,.78,.23));
+          float t = clamp((landing - .24*seed.x*seed.x) / (.44+.32*seed.z), 0., 1.);
+          float arc = 4.*t*(1.-t);
+          float power = 1.-.36*seed.x;
+          vec3 p = vec3(side*(.12+t*power*(.54+2.8*seed.y)),
+                        .06+arc*power*(.46+1.48*seed.z),
+                        -2.94+t*(.7+1.05*seed.y));
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.);
+          softness = gl_VertexID % 3 == 0 ? 1. : 0.;
+          float size = mix(.003+.008*seed.x, .082+.15*t, softness);
+          gl_PointSize = clamp(resolution*size, 1.6, 128.);
+          float alpha = smoothstep(0.,.09,t)*(1.-smoothstep(.32,.94,t));
+          vec3 tint = mix(vec3(.68,.81,.95), vec3(1.), smoothstep(.05,.7,seed.z));
+          color = vec4(tint, alpha*mix(.98,.46,softness));
+          return;
+        }
+        softness = 0.;
         float t = fract(position.x + time*(4.+position.z*2.) + modelMatrix[3].z*0.85);
-        float burst = smoothstep(0.,.68,landing);
-        float turn = max(burst, min(1.,abs(lean)));
-        float side = burst > .05 ? sign(position.y-.5) : -sign(lean);
-        vec3 p = vec3(side*(.14 + t*turn*(.27+position.y*.7+burst*.84)),
-                      .07 + 4.*t*(1.-t)*turn*(.23+position.z*.48+burst*.67),
+        float turn = min(1.,abs(lean));
+        vec3 p = vec3(-sign(lean)*(.14 + t*turn*(.27+position.y*.7)),
+                      .07 + 4.*t*(1.-t)*turn*(.23+position.z*.48),
                       -2.94 + t*(.46+position.y*.68));
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.);
-        gl_PointSize = clamp(resolution*(.002 + position.z*.006)*(1.+1.2*burst), 1.6, 19.);
+        gl_PointSize = clamp(resolution*(.002 + position.z*.006), 1.6, 19.);
         vec3 tint = mix(vec3(.63,.78,1.), vec3(1.), smoothstep(.05,.52,position.x));
         color = vec4(tint, smoothstep(.08,.9,turn)*(1.-t*t));
       }
     `,
     fragmentShader: `
       varying vec4 color;
+      varying float softness;
       void main() {
-        gl_FragColor = vec4(color.rgb, color.a*(1.-smoothstep(.19,.5,length(gl_PointCoord-.5))));
+        float opacity = 1.-smoothstep(.19*(1.-softness),.5,length(gl_PointCoord-.5));
+        vec3 powder = mix(vec3(1.), vec3(.54,.72,.94), smoothstep(.2,.9,gl_PointCoord.y));
+        gl_FragColor = vec4(mix(color.rgb, powder, .76*softness), color.a*opacity);
       }
     `,
   });
@@ -336,11 +363,13 @@ export function skis(scene: THREE.Scene) {
     tangent: number,
     time: number,
     resolution: number,
-    landing: number,
+    dip: number,
   ) => {
     const { player: { x }, jump, flight } = run;
     const progress = flight ? (s - flight.s) / flight.length : 0;
     const tuck = Math.sin(Math.PI * progress);
+    const landing = Math.min(1, (run.time - run.landedAt) / landingDuration);
+    plume.geometry.setDrawRange(0, carvingFlecks + (landing < 1 ? landingFlecks : 0));
     const { uniforms } = plume.material;
     uniforms.lean.value = flight ? 0 : lean;
     uniforms.landing.value = landing;
@@ -349,7 +378,7 @@ export function skis(scene: THREE.Scene) {
     const scale = Math.min(1, 0.72 / (tangent + 0.095));
     for (const [i, blade] of [left, right].entries()) {
       const side = i * 2 - 1;
-      const centre = x + side * ((0.62 - tuck * 0.07) * scale);
+      const centre = x + side * ((0.62 - tuck * 0.07 + 0.14 * dip) * scale);
       blade.scale.set(Math.sqrt(scale), 1, scale);
       const y = skiHeight(centre, s, jump);
       // A ski outside a missed gate should follow the shoulder, even when

@@ -17,6 +17,10 @@ Watch for trees, snowmen, stopped skiers and parked snow groomers. Ski too close
 | Pause or resume | Pause/resume button, P or Escape |
 | Toggle sound | Speaker button or M |
 
+With the game tab focused, press A on your Xbox controller and steer with the left stick. If several controllers are connected, press A or move the left stick on the one you want to use.
+
+The view banks into turns and dips as the skis land in a burst of powder. Supported controllers give a short rumble on landing. Enable reduced motion in your system settings to turn off the bank, landing dip and rumble.
+
 The marker points to the next gate and matches its colour. The first pair of flags marks the start. The game pauses if you leave the tab. Your best score and sound preference are saved in the browser when storage is available.
 
 ## Run locally
@@ -38,6 +42,6 @@ No configuration is required to play. The optional `URL` environment variable se
 The course, camera and scenery share the height function in `course.ts`. The alpine panorama is original generated artwork stored in `assets/alps.webp`. Three.js builds the models and snow surface locally. Web Audio synthesises the wind, skis and event sounds after a user gesture.
 
 ```sh
-deno test course_test.ts
+deno test
 deno check app.ts
 ```
