@@ -1,4 +1,5 @@
 import { GamepadControls } from './gamepad.ts';
+import { touchTurn } from './steering.ts';
 
 function pad(x = 0, pressed = false) {
   return { connected: true, axes: [x], buttons: [{ pressed }] };
@@ -7,6 +8,41 @@ function pad(x = 0, pressed = false) {
 function assert(ok: boolean, message: string) {
   if (!ok) throw new Error(message);
 }
+
+Deno.test('sliding either thumb towards an edge covers the same continuous range as the stick', () => {
+  const controls = new GamepadControls();
+  const start = () => {};
+  // Portrait phone, landscape phone and tablet. Positions are CSS pixels from the edge.
+  for (const [width, neutral, full] of [[390, 130, 23.4], [844, 216, 48], [1366, 216, 48]]) {
+    for (const side of [-1, 1]) {
+      const position = (distance: number) => side < 0 ? distance : width - distance;
+      for (let step = 0; step <= 20; step++) {
+        const fraction = step / 20;
+        const x = position(neutral + fraction * (full - neutral));
+        const axis = side * (0.15 + fraction * 0.85);
+        const stick = controls.read([pad(axis)], start);
+        const touch = controls.read([pad(0.08)], start, touchTurn(x, width));
+        assert(Math.abs(touch - stick) < 1e-9, 'thumb and stick differ at ' + fraction);
+      }
+      for (const distance of [15, 0, -20]) {
+        assert(touchTurn(position(distance), width) === side * 1.25, 'edge did not hold full lock');
+      }
+    }
+  }
+});
+
+Deno.test('sliding across the screen eases through neutral and reverses direction', () => {
+  for (const width of [320, 393, 844, 1024]) {
+    let previous = -1.25;
+    for (let x = 0; x <= width; x++) {
+      const turn = touchTurn(x, width);
+      assert(turn >= previous && turn - previous < 0.02, 'abrupt or reversed turn');
+      if (Math.abs(x - width / 2) < width / 6) assert(turn === 0, 'centre drift');
+      previous = turn;
+    }
+    assert(previous === 1.25, 'right edge lost steering');
+  }
+});
 
 Deno.test('A and the stick work behind an idle device and an empty slot', () => {
   const controls = new GamepadControls();

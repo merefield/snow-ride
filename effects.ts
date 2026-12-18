@@ -24,6 +24,37 @@ function formant(frequency: number, width: number) {
   };
 }
 
+// The yeti's low growl breaks into two overlapping pitches. Resonances in
+// the throat and snarl keep the roar audible on speakers with little bass.
+export function yetiRoar(ctx: BaseAudioContext) {
+  const sound = ctx.createBuffer(1, 2 * rate, rate);
+  const samples = sound.getChannelData(0);
+  const random = seededRandom(491);
+  const chest = formant(158, 105), throat = formant(395, 172);
+  const snarl = formant(803, 390), air = formant(1700, 940);
+  let bass = 0, growl = 0, jitter = 0, peak = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / rate, noise = 2 * random() - 1;
+    jitter = 0.973 * jitter + 0.027 * noise;
+    const open = smooth((t - 0.12) / 0.22) * (1 - smooth((t - 1.1) / 0.62));
+    const breakup = 1 - 0.47 * Math.exp(-((t - 0.96) ** 2) / 0.009);
+    const pitch = 43 + open * (49 - 15 * t + 24 * Math.sin(5.85 * t)) + 5 * Math.sin(29 * t);
+    bass += tau * pitch * (1 + 2.85 * jitter) / rate;
+    growl += tau * (pitch * 1.52 + 226 * jitter + 24 * Math.sin(23 * t)) / rate;
+    const rasp = 0.67 + 0.23 * Math.sin(bass * 0.34) + 0.27 * Math.sin(growl - bass);
+    const voice =
+      (Math.max(0, Math.sin(bass)) ** 4 + 0.85 * Math.max(0, Math.cos(growl)) ** 4 + 1.58 * noise) * rasp;
+    const tone = 0.114 * Math.sin(bass) + chest(voice) * 1.46 + throat(voice) * (1.93 - t * 0.7) +
+      snarl(voice) * (0.28 + 0.7 * open * breakup) + air(noise) * 0.4 * rasp;
+    const level = smooth(t / 0.17) * (1 - smooth((t - 1.2) / 0.69)) * (0.36 + open * 0.64) * breakup;
+    const echo = i > 3500 ? samples[i - 3500] * 0.18 : 0;
+    samples[i] = (Math.tanh(tone * 1.35) * level + echo) * (1 - smooth((t - 1.84) / 0.16));
+    peak = Math.max(peak, Math.abs(samples[i]));
+  }
+  for (let i = 0; i < samples.length; i++) samples[i] /= peak;
+  return sound;
+}
+
 // A rising woof that falls away quickly as the mouth closes, or a lower
 // grunt breaking into a flutter of air through the reindeer's nostrils.
 export function animalCall(ctx: BaseAudioContext, call: 'bark' | 'snort') {

@@ -20,11 +20,17 @@ import { lift } from './lift.ts';
 import { trailObstacles } from './obstacles.ts';
 import { rescueHelicopter } from './rescue.ts';
 import { contactShadows, snowfall, Snowfield } from './snow.ts';
+import { mountainStream } from './stream.ts';
 
 const sunlight = new THREE.Vector3(64, 78, -112);
 const shadowRight = new THREE.Vector3(0, 1, 0).cross(sunlight).normalize();
 const shadowUp = sunlight.clone().cross(shadowRight).normalize();
 const turnBank = THREE.MathUtils.degToRad(2.25);
+const jumpPitch = {
+  mogul: { up: 0.06, down: 0.118 },
+  high: { up: 0.1, down: 0.155 },
+  bridge: { up: 0.038, down: 0.05 },
+};
 
 export class World {
   private scene = new THREE.Scene();
@@ -40,6 +46,7 @@ export class World {
   private contacts = contactShadows(this.scene);
   private flakes = snowfall(this.scene);
   private painted = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  private stream = mountainStream(this.scene, this.painted);
   private trees;
   private gifts = new THREE.InstancedMesh(gift(), this.painted, giftCount);
   private giftPose = new THREE.Object3D();
@@ -171,13 +178,12 @@ export class World {
     const { jump, flight } = run;
     const reduced = this.reducedMotion.matches;
     const dip = reduced ? 0 : landingDip(run.time - run.landedAt, run.landingForce);
-    const t = flight ? (s - flight.s) / flight.length : 0;
-    const launchPitch = jump?.high ? 0.1 : 0.06;
-    const pitch = flight
-      ? launchPitch * (1 - t) ** 2 - (flight.high ? 0.155 : 0.118) * Math.sin(t * Math.PI)
-      : jump
-      ? launchPitch * jump.rise(x, s) / jump.lip
-      : 0;
+    let pitch = 0;
+    if (flight) {
+      const t = (s - flight.s) / flight.length;
+      const { up, down } = jumpPitch[flight.kind];
+      pitch = up * (1 - t) ** 2 - down * Math.sin(t * Math.PI);
+    } else if (jump) pitch = jumpPitch[jump.kind].up * jump.rise(x, s) / jump.lip;
     this.lean = THREE.MathUtils.damp(this.lean, steering * (flight ? 0.3 : 1), 8, dt);
     // Follow the skis' smoothed lean, including the extra 25% at full stick.
     const bank = reduced ? 0 : -turnBank * this.lean;
@@ -186,11 +192,12 @@ export class World {
     sky.position.set(x * 0.98, camera.position.y + sky.scale.y * 0.215, -450);
     this.placeSun(x, s);
     this.snow.move(s, jump);
+    this.stream(jump, s, run.time);
     this.contacts(run, s);
     this.flakes(camera, s, time, renderer.domElement.height);
     const station = this.station(s, time);
     this.trees(run.trees, s, camera, station);
-    this.fences(s);
+    this.fences(s, jump);
     this.lift(s, time);
     this.helicopter(run.player, time);
     this.obstacles(run, s);
