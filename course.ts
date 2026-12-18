@@ -319,7 +319,7 @@ export class Run {
   trees: Point[] = openingTrees.map(([x, s]) => ({ x, s }));
   gifts: Point[] = openingGifts.map(([x, s]) => ({ x, s }));
   gates: Gate[] = [];
-  snowman?: Point = { x: 4.6, s: 16 };
+  snowman?: Point = { x: 5.2, s: 16 };
   obstacles: TrailObstacle[];
   crossing?: Crossing | Snowball;
   flight?: Jump;
@@ -374,9 +374,10 @@ export class Run {
       const blocked = this.gates.some((g) => {
         if (g.jump) {
           if (g.jump.bridge && Math.abs(s - g.s) < bridgeHalfLength + 9) return true;
-          // Protect the run-up and every reachable landing, including the
-          // extra steering available on an analogue stick.
-          return s >= g.s - approachLength - 6 && s <= g.jump.end + 20 && Math.abs(g.x - x) < 22;
+          // From a gate edge a full turn on a high jump can land 19.38 m
+          // off centre. Allow another 4.5 m for the angled groomer blade.
+          const clearance = g.jump.high && kind ? 24 : 22;
+          return s >= g.s - approachLength - 6 && s <= g.jump.end + 20 && Math.abs(g.x - x) < clearance;
         }
         return Math.abs(g.x - x) < gateHalfWidth + (kind ? 7 : 3) && Math.abs(g.s - s) < (kind ? 40 : 14);
       });

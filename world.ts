@@ -185,7 +185,7 @@ export class World {
       pitch = up * (1 - t) ** 2 - down * Math.sin(t * Math.PI);
     } else if (jump) pitch = jumpPitch[jump.kind].up * jump.rise(x, s) / jump.lip;
     this.lean = THREE.MathUtils.damp(this.lean, steering * (flight ? 0.3 : 1), 8, dt);
-    // Follow the skis' smoothed lean, including the extra 25% at full stick.
+    // Follow the skis' smoothed lean through the full range of steering.
     const bank = reduced ? 0 : -turnBank * this.lean;
     camera.position.set(x, skiHeight(x, s, jump) + eyeHeight - dip, 0);
     camera.rotation.set(cameraPitch(x, s) - 0.088 + pitch - 0.12 * dip, -0.035 * this.lean, bank, 'YXZ');

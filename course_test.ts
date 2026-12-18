@@ -34,6 +34,7 @@ import {
   takeoffHeight,
 } from './course.ts';
 import { seededRandom } from './random.ts';
+import { maxTurn } from './steering.ts';
 
 function assert(ok: boolean, message: string) {
   if (!ok) throw new Error(message);
@@ -90,7 +91,7 @@ Deno.test('the terrain leaves the flags visible with time to turn', () => {
 });
 
 Deno.test('opening glide, keyboard and analogue all clear the starting area', () => {
-  for (const direction of [-1.25, -1, 0, 1, 1.25]) {
+  for (const direction of [-maxTurn, -1.25, -1, 0, 1, 1.25, maxTurn]) {
     for (const fps of [10, 60, 120]) {
       const run = newRun();
       for (let i = 0; i < fps; i++) run.advance(1 / fps, direction, silent);
@@ -289,7 +290,7 @@ Deno.test('a high jump extends airtime and increases only its own touchdown impa
 
 Deno.test('steering is restricted only between takeoff and landing, even across frame boundaries', () => {
   for (const fps of [10, 60, 120]) {
-    for (const direction of [-1.25, 1]) {
+    for (const direction of [-maxTurn, -1.25, 1, maxTurn]) {
       const run = clearRun();
       const jump = new Jump(0, 100, run.speed);
       run.player.s = 99;
@@ -589,8 +590,9 @@ Deno.test('reachable gates, level progression, bounded pools and a clean restart
           lastBridge = gate.number;
         }
         for (const p of props) {
+          const clearance = gate.jump.high && 'kind' in p ? 24 : 22;
           assert(
-            p.s < gate.s - approachLength || p.s > gate.jump.end + 20 || Math.abs(p.x - gate.x) >= 22,
+            p.s < gate.s - approachLength || p.s > gate.jump.end + 20 || Math.abs(p.x - gate.x) >= clearance,
             'obstacle in the jump or landing area',
           );
         }

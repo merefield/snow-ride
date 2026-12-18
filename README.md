@@ -29,6 +29,8 @@ With the game tab focused, press A on your Xbox controller and steer with the le
 
 On a touchscreen, slide outwards for a tighter turn and inwards to ease off. Lift your thumb or slide into the middle to go straight. You can switch sides by putting your other thumb down. The last thumb you put down steers until you lift it.
 
+For the tightest turns, slide close to either edge or push the left stick all the way over. The extra steering builds smoothly near the edge of the screen and through the last tenth of stick travel. Both reach the same maximum.
+
 The view banks into turns and dips as the skis land in a burst of powder. The wind whistles louder the higher you fly. Supported controllers give a short rumble on landing. Enable reduced motion in your system settings to turn off the bank, landing dip and rumble.
 
 The marker points to the next gate and matches its colour. The first pair of flags marks the start. The game pauses if you leave the tab. Your best score and sound preference are saved in the browser when storage is available.
