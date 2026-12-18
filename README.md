@@ -8,7 +8,9 @@ Ski through a rolling alpine forest in this first-person Three.js game. Steer be
 
 **Teal flags with a bridge symbol** mark an occasional mountain stream. Line up between the lanterns before the first plank and stay inside the rails. The hump in the bridge lifts you into the air for just under half a second. The crossing counts as a gate and has no bonus hoop.
 
-Watch for trees, snowmen, stopped skiers and parked snow groomers. Ski too close and the skier screams or the groomer sounds its horn. A grazing reindeer will raise its head and snort if you pass close to its patch of grass. Listen for barking and watch for a loose dog running across the slope from either side. It keeps running in the same direction, so aim behind it. A near miss is harmless. A collision ends the run.
+Watch for trees, snowmen, stopped skiers and parked snow groomers. Ski too close and the skier screams or the groomer sounds its horn. A grazing reindeer will raise its head and snort if you pass close to its patch of grass. A near miss is harmless. A collision ends the run.
+
+Listen for a bark from either side of the piste. The bigger, slower Saint Bernard has a deep woof and a little rum cask swinging from his collar. A red fox sprints across with a sharp yip, a hare darts past in quick hops and a big brown bear bounds through the powder with a heavy thump. They all keep going in the same direction. Aim behind them and give the bear extra room.
 
 Listen for the crack of an axe. An adventurer in a checked jacket is splitting firewood. Steer clear of him, the chopping block and the log pile. Pass close and he'll look up with an annoyed grunt.
 

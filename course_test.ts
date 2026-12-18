@@ -1,6 +1,7 @@
 import {
   airSteering,
   approachLength,
+  boundStride,
   bridgeHalfLength,
   bridgeHalfWidth,
   cameraPitch,
@@ -476,6 +477,100 @@ Deno.test('a dog can hit or just clear the skis between frames in either directi
       for (let frame = 0; frame < 22; frame++) run.advance(maxFrameTime, 0, silent);
       const expected = Math.abs(offset) < 1.5 ? 'You hit a dog!' : '';
       assert(run.failure === expected, 'incorrect moving collision at ' + offset);
+    }
+  }
+});
+
+Deno.test('both dogs and the woodland animals share the existing crossing slot', () => {
+  const kinds = [
+    [0.12, 'dog'],
+    [0.3, 'stBernard'],
+    [0.42, 'fox'],
+    [0.56, 'hare'],
+    [0.64, 'bear'],
+    [0.68, 'snowball'],
+  ] as const;
+  for (const [roll, kind] of kinds) {
+    const run = new Run(() => roll);
+    const crossing = run.crossing!;
+    assert(crossing.kind === kind && crossing.s >= 445 && crossing.s <= 500, 'wrong opening crossing');
+    run.trees = [];
+    run.gifts = [];
+    run.obstacles = [];
+    run.snowman = undefined;
+    while (run.player.s < crossing.s + 16 && !run.failure) run.advance(maxFrameTime, 0, silent);
+    assert(!run.failure && !run.crossing, kind + ' blocked a straight opening or stayed on the piste');
+  }
+});
+
+Deno.test('the Saint Bernard barks more slowly and the fox yips on both sides of the skier', () => {
+  for (const direction of [-1, 1]) {
+    for (const [kind, voice, count] of [['stBernard', 'woof', 3], ['fox', 'yip', 2]] as const) {
+      const run = clearRun();
+      const animal = run.crossing = new Crossing(100, direction, direction * 6, startSpeed, kind);
+      const pace = direction * (animal.xAt(startSpeed) - animal.x);
+      assert(kind === 'stBernard' ? pace < 15 : pace > 15, 'wrong pace for ' + kind);
+      const pans: number[] = [];
+      for (let i = 0; i < 24; i++) {
+        run.advance(0.1, 0, (cue, pan) => {
+          assert(cue === voice, 'wrong voice for ' + kind);
+          pans.push(pan! * direction);
+        });
+      }
+      assert(pans.length === count && pans[0] < 0 && pans[count - 1] > 0, 'mistimed ' + voice);
+    }
+  }
+});
+
+Deno.test('bear and hare impacts follow the front paws even across slow frames', () => {
+  for (const kind of ['bear', 'hare'] as const) {
+    for (const direction of [-1, 1]) {
+      for (const fps of [10, 60]) {
+        const run = clearRun();
+        const animal = run.crossing = new Crossing(100, direction, direction * 5.6, startSpeed, kind);
+        const stride = boundStride[kind];
+        const sounds: number[] = [];
+        let huffs = 0;
+        for (let i = 0; i < 2.4 * fps; i++) {
+          const before = animal.x * direction;
+          run.advance(1 / fps, 0, (cue, pan) => {
+            if (cue === 'huff') {
+              huffs++;
+              return;
+            }
+            assert(cue === (kind === 'bear' ? 'stomp' : 'pat'), 'wrong footfall');
+            const after = animal.xAt(run.player.s) * direction;
+            const step = Math.floor(after / stride);
+            assert(before < step * stride && step * stride <= after, 'sound between landings');
+            assert(Math.sign(pan!) === Math.sign(step * direction), 'wrong side');
+            sounds.push(step);
+          });
+        }
+        assert(huffs === (kind === 'bear' ? 1 : 0), 'wrong huff count');
+        assert(sounds.join() === (kind === 'bear' ? '-1,0' : '-3,-2,-1,0,1'), 'missing or repeated steps');
+      }
+    }
+  }
+});
+
+Deno.test('each new animal has room for a near miss and can clip a ski between frames', () => {
+  for (
+    const [kind, name, hit, miss] of [
+      ['stBernard', 'a Saint Bernard', 2.2, 2.5],
+      ['fox', 'a fox', 1.3, 1.5],
+      ['hare', 'a hare', 0.9, 1.1],
+      ['bear', 'a bear', 2.6, 2.9],
+    ] as const
+  ) {
+    for (const direction of [-1, 1]) {
+      for (const offset of [-miss, -hit, 0, hit, miss]) {
+        const run = clearRun();
+        run.passed = 125;
+        run.crossing = new Crossing(10.5 * run.speed * maxFrameTime, direction, offset, run.speed, kind);
+        for (let frame = 0; frame < 13; frame++) run.advance(maxFrameTime, 0, silent);
+        const expected = Math.abs(offset) < miss ? 'You hit ' + name + '!' : '';
+        assert(run.failure === expected, 'incorrect ' + kind + ' collision at ' + offset);
+      }
     }
   }
 });

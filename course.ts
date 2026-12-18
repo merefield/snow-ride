@@ -86,7 +86,38 @@ export const groomerYaw = (x: number) => (x < 0 ? -0.54 : 0.54);
 // The axe meets the round at this distance, before the adventurer looks up.
 export const chopDistance = 28;
 export const gruntDistance = 18;
-const callTimes = { dog: [1.42, 1.06, 0.18], yeti: [1.65] }; // Seconds before the skier passes.
+
+// Distance between front paw landings, shared by the animation and the sound.
+export const boundStride = { bear: 7.2, hare: 4.6 } as const;
+
+// Speeds across the piste, collision radii and seconds before each pass.
+const crossingAnimals = {
+  dog: { speed: 15, radius: 1.72, depth: 0.98, cue: 'bark', calls: [1.42, 1.06, 0.18], name: 'a dog' },
+  stBernard: {
+    speed: 11.6,
+    radius: 2.38,
+    depth: 1.26,
+    cue: 'woof',
+    calls: [1.63, 1.1, 0.21],
+    name: 'a Saint Bernard',
+  },
+  fox: { speed: 16.5, radius: 1.42, depth: 0.85, cue: 'yip', calls: [1.16, 0.24], name: 'a fox' },
+  hare: { speed: 13, radius: 1, depth: 0.7, name: 'a hare' },
+  bear: { speed: 9.3, radius: 2.72, depth: 1.6, cue: 'huff', calls: [1.22], name: 'a bear' },
+  yeti: { speed: 5.2, radius: 2.45, depth: 1.88, cue: 'roar', calls: [1.65], name: 'the yeti' },
+} as const;
+
+// Reuse one roll per crossing to preserve the rest of a seeded course.
+function crossingKind(roll: number, allowYeti: boolean) {
+  if (roll < 0.05 && allowYeti) return 'yeti';
+  if (roll < 0.24) return 'dog';
+  if (roll < 0.37) return 'stBernard';
+  if (roll < 0.49) return 'fox';
+  if (roll < 0.61) return 'hare';
+  if (roll < 0.68) return 'bear';
+  return 'snowball';
+}
+
 const nextObstacleKind = {
   skier: 'groomer',
   groomer: 'reindeer',
@@ -107,14 +138,30 @@ export class Crossing implements Point {
     readonly direction: number,
     readonly crossingX: number,
     speed: number,
-    readonly kind: 'dog' | 'yeti' = 'dog',
+    readonly kind: keyof typeof crossingAnimals = 'dog',
   ) {
-    this.slope = direction * (kind === 'yeti' ? 5.2 : 15) / speed;
+    this.slope = direction * crossingAnimals[kind].speed / speed;
     this.x = this.xAt(0);
   }
 
   xAt(distance: number) {
     return this.crossingX + this.slope * (distance - this.s);
+  }
+
+  playFootfall(from: Point, to: Point, nextX: number, speed: number, cue: Play) {
+    if (this.kind !== 'bear' && this.kind !== 'hare') return;
+    const stride = boundStride[this.kind];
+    const step = Math.floor(this.direction * nextX / stride);
+    if (step === Math.floor(this.direction * this.x / stride)) return;
+    // A hop and the pass can fall in the same frame. Judge audibility and
+    // pan at touchdown, even if the skier is already past at frame end.
+    const x = this.direction * step * stride;
+    const t = (x - this.x) / (nextX - this.x);
+    const ahead = this.s - (from.s + t * (to.s - from.s));
+    const offset = x - (from.x + t * (to.x - from.x));
+    if (ahead > 0 && ahead < 1.65 * speed && Math.abs(offset) < 20) {
+      cue(this.kind === 'bear' ? 'stomp' : 'pat', Math.max(-1, Math.min(1, offset / 17)));
+    }
   }
 }
 
@@ -312,6 +359,11 @@ export type Cue =
   | 'chop'
   | 'grunt'
   | 'bark'
+  | 'woof'
+  | 'yip'
+  | 'huff'
+  | 'stomp'
+  | 'pat'
   | 'scream'
   | 'horn';
 type Play = (cue: Cue, side?: number) => void;
@@ -413,19 +465,18 @@ export class Run {
   private addCrossing(s: number, line: number, speed: number) {
     const direction = this.crossingDirection;
     const offset = this.random();
-    const roll = this.random();
-    const yeti = roll < 0.05 && s >= firstYeti && s - this.lastYeti >= yetiSpacing;
+    const kind = crossingKind(this.random(), s >= firstYeti && s - this.lastYeti >= yetiSpacing);
     // The slower yeti should still be crossing the skier's line as it roars.
-    const x = Math.max(-26, Math.min(26, line + direction * (3.5 + offset * (yeti ? 2 : 4.5))));
-    if (yeti) this.lastYeti = s;
-    this.crossing = roll >= 0.68
+    const x = Math.max(-26, Math.min(26, line + direction * (3.5 + offset * (kind === 'yeti' ? 2 : 4.5))));
+    if (kind === 'yeti') this.lastYeti = s;
+    this.crossing = kind === 'snowball'
       ? new Snowball(
         s,
         direction,
         Math.max(-31, Math.min(31, line + direction * (3.25 + offset * 1.8))),
         speed,
       )
-      : new Crossing(s, direction, x, speed, yeti ? 'yeti' : 'dog');
+      : new Crossing(s, direction, x, speed, kind);
     this.crossingDirection = -direction;
     this.nextCrossing = s + 750 + this.random() * 500;
   }
@@ -557,16 +608,19 @@ export class Run {
           this.failure = 'Too close to the family!';
         }
       } else {
-        const yeti = moving.kind === 'yeti';
-        if (hits(moving, from, to, yeti ? 2.45 : 1.72, yeti ? 1.88 : 0.98, nextX - moving.x)) {
-          this.failure = yeti ? 'You hit the yeti!' : 'You hit a dog!';
+        const animal = crossingAnimals[moving.kind];
+        if (hits(moving, from, to, animal.radius, animal.depth, nextX - moving.x)) {
+          this.failure = `You hit ${animal.name}!`;
         }
-        const times = callTimes[moving.kind];
-        if (moving.calls < times.length && ahead > 0 && ahead <= this.speed * times[moving.calls]) {
+        if (
+          'calls' in animal && moving.calls < animal.calls.length && ahead > 0 &&
+          ahead <= this.speed * animal.calls[moving.calls]
+        ) {
           moving.calledAt = this.time;
           moving.calls++;
-          cue(yeti ? 'roar' : 'bark', Math.max(-1, Math.min(1, (nextX - to.x) / 17)));
+          cue(animal.cue, Math.max(-1, Math.min(1, (nextX - to.x) / 17)));
         }
+        moving.playFootfall(from, to, nextX, this.speed, cue);
       }
       moving.x = nextX;
       if (ahead < -15) this.crossing = undefined;

@@ -10,7 +10,15 @@ import {
   snowballRadius,
   startSpeed,
 } from './course.ts';
-import { animalCall, annoyedGrunt, rotorLoop, startledCry, woodChop, yetiRoar } from './effects.ts';
+import {
+  animalCall,
+  annoyedGrunt,
+  pawImpact,
+  rotorLoop,
+  startledCry,
+  woodChop,
+  yetiRoar,
+} from './effects.ts';
 
 // The whoosh follows the gap under the skis, including the slope of the
 // snow or bridge. Pitch falls away on descent even at the same height.
@@ -66,10 +74,17 @@ export class SkiAudio {
     this.rotor.filter.frequency.value = 2800;
     this.rapids = this.bed('bandpass', 0.63, 2.22);
     this.rapids.filter.Q.value = 0.47;
+    const bark = animalCall(ctx, 'bark');
+    const snort = animalCall(ctx, 'snort');
     this.calls = {
       scream: { buffer: startledCry(ctx), level: 0.22 },
-      bark: { buffer: animalCall(ctx, 'bark'), level: 0.26 },
-      snort: { buffer: animalCall(ctx, 'snort'), level: 0.31 },
+      bark: { buffer: bark, level: 0.26, rate: 1 },
+      woof: { buffer: bark, level: 0.31, rate: 0.66 },
+      yip: { buffer: bark, level: 0.21, rate: 1.48 },
+      snort: { buffer: snort, level: 0.31 },
+      huff: { buffer: snort, level: 0.38, rate: 0.56 },
+      pat: { buffer: pawImpact(ctx, 'hare'), level: 0.176 },
+      stomp: { buffer: pawImpact(ctx, 'bear'), level: 0.297 },
       roar: { buffer: yetiRoar(ctx), level: 0.36 },
       chop: { buffer: woodChop(ctx), level: 0.41 },
       grunt: { buffer: annoyedGrunt(ctx), level: 0.36 },
@@ -279,8 +294,13 @@ export class SkiAudio {
         this.rush(t + 0.027, 2700, 580, 0.32 * spread, 0.073, 0.6 * spread, 1);
         break;
       }
+      case 'pat':
+      case 'stomp':
       case 'roar':
       case 'bark':
+      case 'woof':
+      case 'yip':
+      case 'huff':
       case 'snort':
       case 'chop':
       case 'grunt':
@@ -288,9 +308,11 @@ export class SkiAudio {
         const call = this.calls[cue];
         const voice = this.ctx.createBufferSource();
         voice.buffer = call.buffer;
-        voice.playbackRate.value = cue === 'bark' ? 0.91 + 0.2 * Math.random() : 0.95 + 0.08 * Math.random();
+        const barking = cue === 'bark' || cue === 'woof' || cue === 'yip';
+        const pitch = barking ? 0.91 + 0.2 * Math.random() : 0.95 + 0.08 * Math.random();
+        voice.playbackRate.value = pitch * ('rate' in call ? call.rate : 1);
         const pan = this.ctx.createStereoPanner();
-        pan.pan.value = side * (cue === 'bark' ? 0.84 : 0.68);
+        pan.pan.value = side * (barking ? 0.84 : 0.68);
         const gain = this.ctx.createGain();
         gain.gain.value = call.level;
         if (cue === 'roar') {

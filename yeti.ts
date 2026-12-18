@@ -1,7 +1,7 @@
 import THREE from './deps_client.ts';
 import type { Crossing } from './course.ts';
 import { Model, part, type Vec } from './models.ts';
-import { footprints } from './wildlife.ts';
+import { footprints } from './gait.ts';
 
 const white = 0xf7fdff, frost = 0xc1ddf2, blue = 0x90b9d9;
 const skin = 0x365073, dark = 0x18243c, ivory = 0xffe4ad;

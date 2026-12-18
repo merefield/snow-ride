@@ -1,12 +1,14 @@
 import THREE from './deps_client.ts';
-import { type Crossing, halfWidth, heightAt } from './course.ts';
+import { saintBernard } from './bernard.ts';
+import { redFox } from './fox.ts';
+import { legRig, quadruped } from './gait.ts';
 import { Model, part, type Vec } from './models.ts';
 import { seededRandom } from './random.ts';
 
 const dark = 0x19172a, cream = 0xffedcb, white = 0xfffbef;
 const chestnut = 0x98512a, coffee = 0x543020;
 
-// Both animals face local +X. The whole group follows the slope of the snow.
+// Animals face local +X. The whole group follows the slope of the snow.
 function meadow(m: Model) {
   const random = seededRandom(407);
   const centre = 2.08;
@@ -125,127 +127,45 @@ export function grazingReindeer(material: THREE.Material) {
   };
 }
 
-// A tricolour mountain dog. Keep a white blaze, bib and socks legible
-// against the dark saddle even when the dog is still across the run.
 const coat = 0x202337, tan = 0xd3772e;
-const stride = 5.4;
-const segment = 0.595;
-const stance = 0.19;
+const canineGait = { stride: 5.4, segment: 0.595, stance: 0.19, pad: 0.085, tuck: 0.38 };
+const canines = {
+  dog: { build: mountainDog, size: 1, duration: 0.23, height: 0.978, bounce: 0.093, pitch: 0.09 },
+  stBernard: { build: saintBernard, size: 1.32, duration: 0.35, height: 0.978, bounce: 0.074, pitch: 0.073 },
+  fox: { build: redFox, size: 0.8, duration: 0.16, height: 0.88, bounce: 0.093, pitch: 0.09 },
+};
+type Canine = keyof typeof canines;
 
-// Reveal prints at footfall, in one draw call. Each leg's offset is the
-// fraction of the stride by which it leads the first leg.
-export function footprints(
-  kind: Crossing['kind'],
-  legs: { offset: number; x: number; z: number }[],
-  stride: number,
-  stance: number,
-) {
-  const yeti = kind === 'yeti';
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 64;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#85a4cc';
-  ctx.shadowColor = '#ffffff';
-  ctx.shadowOffsetY = 3;
-  ctx.beginPath();
-  ctx.ellipse(21, 32, yeti ? 17 : 13, yeti ? 21 : 16, 0, 0, Math.PI * 2);
-  if (yeti) ctx.ellipse(32, 32, 12, 25, 0, 0, Math.PI * 2);
-  ctx.fill();
-  const toes = yeti ? [[48, 12], [52, 25], [52, 39], [48, 52]] : [[36, 11], [47, 24], [47, 40], [36, 53]];
-  for (const [x, y] of toes) {
-    ctx.beginPath();
-    ctx.ellipse(x, y, 8, 6, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  const material = new THREE.MeshBasicMaterial({ map, transparent: true, opacity: 0.66, depthWrite: false });
-  const steps: { at: number; x: number; z: number }[] = [];
-  const cycles = Math.ceil(halfWidth / stride);
-  for (let i = -cycles; i <= cycles; i++) {
-    for (const leg of legs) {
-      const at = (i - leg.offset) * stride;
-      const x = at + leg.x + stance * stride / 2 + (yeti ? 0.29 : 0.042);
-      if (Math.abs(x) < halfWidth - 4) steps.push({ at, x, z: leg.z });
-    }
-  }
-  steps.sort((a, b) => a.at - b.at);
-  const mark = yeti ? new THREE.PlaneGeometry(1.92, 1.24) : new THREE.PlaneGeometry(0.41, 0.34);
-  const tracks = new THREE.InstancedMesh(mark, material, steps.length);
-  tracks.frustumCulled = false;
-  const matrix = new THREE.Matrix4();
-  let previous: Crossing | undefined;
-  function showTracks(animal: Crossing, position: number) {
-    const dir = animal.direction;
-    tracks.position.z = position;
-    if (animal !== previous) {
-      previous = animal;
-      tracks.count = 0;
-      for (const [i, step] of steps.entries()) {
-        const x = step.x * dir, z = step.z * dir, s = animal.s - z;
-        const dx = heightAt(x + 0.5, s) - heightAt(x - 0.5, s);
-        const ds = heightAt(x, s + 0.5) - heightAt(x, s - 0.5);
-        // deno-fmt-ignore
-        matrix.set(
-          dir, 0, 0, x,
-          dir * dx, dir * ds, 1, heightAt(x, s) + 0.022,
-          0, -dir, 0, z,
-          0, 0, 0, 1,
-        );
-        tracks.setMatrixAt(i, matrix);
-      }
-      tracks.instanceMatrix.needsUpdate = true;
-    }
-    while (tracks.count < steps.length && steps[tracks.count].at <= animal.x * dir) tracks.count++;
-  }
-  return { tracks, showTracks };
-}
-
-function dogLeg(front: boolean, side: number, material: THREE.Material) {
+function canineLeg(front: boolean, side: number, material: THREE.Material, kind: Canine) {
+  const { segment } = canineGait;
+  const large = kind === 'stBernard', fox = kind === 'fox';
   const upper = new Model(), lower = new Model();
-  upper.ball([0, -0.09, 0], [front ? 0.184 : 0.249, 0.31, 0.16], coat);
-  upper.rod([0, 0, 0], [0, -segment, 0], front ? 0.151 : 0.182, 0.091, tan);
-  upper.ball([0, -segment, 0], [0.103, 0.1, 0.108], tan, 0);
-  lower.rod([0, 0, 0], [0, -segment * 0.6, 0], 0.096, 0.07, tan);
-  lower.rod([0, -segment * 0.55, 0], [0, -segment, 0], 0.08, 0.09, white);
+  const fur = fox ? 0xd65612 : large ? (front ? white : chestnut) : tan;
+  const sock = fox ? 0x331e25 : white;
+  upper.ball([0, -0.09, 0], [front ? 0.184 : 0.249, 0.31, 0.16], kind === 'dog' ? coat : fur);
+  upper.rod([0, 0, 0], [0, -segment, 0], front ? 0.151 : 0.182, 0.091, fur);
+  upper.ball([0, -segment, 0], [0.103, 0.1, 0.108], fur, 0);
+  lower.rod([0, 0, 0], [0, -segment * 0.6, 0], 0.096, 0.07, kind === 'dog' ? tan : sock);
+  lower.rod([0, -segment * 0.55, 0], [0, -segment, 0], 0.08, 0.09, sock);
   const hip = part(upper, material), knee = part(lower, material);
   const paw = new Model();
-  paw.ball([0.042, 0, 0], [0.153, 0.096, 0.114], white);
-  const foot = part(paw, material);
-  hip.add(knee);
-  knee.position.y = -segment;
-  knee.add(foot);
-  foot.position.y = -segment;
+  paw.ball([0.042, 0, 0], [0.153, 0.096, 0.114], sock);
+  if (large) {
+    hip.geometry.scale(1.18, 1, 1.25);
+    knee.geometry.scale(1.31, 1, 1.31);
+    for (const z of [-0.084, 0, 0.084]) paw.ball([0.14, -0.016, z], [0.093, 0.074, 0.061], white, 0);
+  }
+  if (fox) {
+    hip.geometry.scale(0.88, 1, 0.84);
+    knee.geometry.scale(0.78, 1, 0.81);
+  }
   const offset = (front ? 0 : 0.5) + side * 0.054;
-  const x = front ? 0.54 : -0.58, z = side * 0.204;
-  return {
-    hip,
-    x,
-    z,
-    offset,
-    pose(phase: number, height: number, tilt: number) {
-      const cycle = (phase + offset + 1) % 1;
-      const swing = Math.max(0, (cycle - stance) / (1 - stance)) * Math.PI;
-      // During stance the paw travels backwards exactly as far as the dog
-      // advances. Solve both limb angles from the paw's target on the snow.
-      const contact = (0.5 * stance - cycle) * stride;
-      const dx = cycle < stance
-        ? contact
-        : -0.5 * stance * stride * Math.cos(swing) - 0.38 * Math.sin(2 * swing);
-      const y = height + x * Math.sin(tilt);
-      const drop = y - 0.085 - 0.38 * Math.sin(swing) ** 2;
-      const angle = Math.atan2(dx, drop);
-      const bend = Math.acos(Math.min(1, Math.hypot(dx, drop) / (2 * segment))) * (front ? -1 : 1);
-      hip.position.set(x, y, z);
-      hip.rotation.z = angle + bend;
-      knee.rotation.z = -2 * bend;
-      foot.rotation.z = bend - angle - 0.28 * Math.sin(swing);
-    },
-  };
+  const x = front ? 0.54 : -0.58, z = side * (large ? 0.255 : 0.204);
+  return legRig(hip, knee, part(paw, material), canineGait, x, z, offset);
 }
 
-export function runningDog(material: THREE.Material) {
-  const group = new THREE.Group();
+// Keep the mountain dog's white blaze, bib and socks legible against the dark saddle.
+function mountainDog(material: THREE.Material) {
   const torso = new Model(), face = new Model(), chin = new Model(), brush = new Model();
   torso.ball([-0.09, 0.09, 0], [0.892, 0.361, 0.341], coat);
   torso.ball([0.423, 0.053, 0], [0.508, 0.455, 0.397], coat);
@@ -272,7 +192,6 @@ export function runningDog(material: THREE.Material) {
   brush.rod([-0.78, 0.544, 0], [-0.889, 0.86, 0], 0.139, 0.027, white);
   const body = part(torso, material), head = part(face, material);
   const jaw = part(chin, material), tail = part(brush, material);
-  group.add(body);
   body.add(head, tail);
   head.position.set(0.919, 0.485, 0);
   head.add(jaw);
@@ -287,32 +206,31 @@ export function runningDog(material: THREE.Material) {
     head.add(ear);
     return ear;
   });
-  const legs = [true, false].flatMap((front) => [-1, 1].map((side) => dogLeg(front, side, material)));
-  for (const leg of legs) group.add(leg.hip);
-  const { tracks, showTracks } = footprints('dog', legs, stride, stance);
   return {
-    group,
-    tracks,
-    pose(dog: Crossing, time: number) {
-      // Clear the piste fence on entry. Keep looking along the traverse.
-      const fence = (Math.abs(dog.x) - halfWidth - 0.84) / 5.5;
-      group.position.y += 2.08 * Math.max(0, 1 - fence * fence);
-      const travel = dog.x * dog.direction / stride;
-      const phase = travel - Math.floor(travel);
-      const beat = 2 * Math.PI * (phase - stance / 2);
-      const height = 0.978 - 0.093 * Math.cos(beat * 2);
-      const tilt = -0.09 * Math.cos(beat);
-      const age = time - dog.calledAt;
-      const bark = age < 0.23 ? Math.sin(age / 0.23 * Math.PI) : 0;
-      body.position.y = height;
-      body.rotation.z = tilt;
+    body,
+    pose(beat: number, tilt: number, bark: number) {
       head.rotation.z = 0.044 * Math.sin(beat) + 0.18 * bark - tilt;
       jaw.rotation.z = -0.19 - 0.37 * bark - 0.047 * Math.sin(beat);
       tail.rotation.set(0, 0.33 * Math.cos(beat), 0.21 + 0.255 * Math.sin(beat));
       ears[0].rotation.z = -0.62 + 0.34 * Math.cos(beat);
       ears[1].rotation.z = -0.62 + 0.34 * Math.cos(beat + 0.62);
-      for (const leg of legs) leg.pose(phase, height, tilt);
-      showTracks(dog, group.position.z);
     },
   };
+}
+
+export function runningCanine(material: THREE.Material, kind: Canine) {
+  const profile = canines[kind];
+  const model = profile.build(material);
+  const legs = [true, false].flatMap((front) =>
+    [-1, 1].map((side) => canineLeg(front, side, material, kind))
+  );
+  const { size, duration, bounce, pitch } = profile;
+  return quadruped(kind, model.body, legs, canineGait, size, (phase, age) => {
+    const beat = 2 * Math.PI * (phase - canineGait.stance / 2);
+    const height = profile.height - bounce * Math.cos(beat * 2);
+    const tilt = -pitch * Math.cos(beat);
+    const bark = age < duration ? Math.sin(age / duration * Math.PI) : 0;
+    model.pose(beat, tilt, bark);
+    return { height, tilt };
+  });
 }
