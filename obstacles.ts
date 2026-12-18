@@ -1,3 +1,4 @@
+import { logSplitter } from './adventurer.ts';
 import THREE from './deps_client.ts';
 import { groomerYaw, halfWidth, heightAt, type Run, sightDistance } from './course.ts';
 import { snowballFamily } from './family.ts';
@@ -207,8 +208,19 @@ export function trailObstacles(scene: THREE.Scene, material: THREE.Material) {
   const dog = runningDog(material);
   const yeti = lumberingYeti(material);
   const family = snowballFamily(material);
-  const models = { skier: skier.group, groomer: cat.group, reindeer: deer.group };
-  scene.add(skier.group, cat.group, deer.group, dog.group, dog.tracks, yeti.group, yeti.tracks, family.group);
+  const adventurer = logSplitter(material);
+  const models = [
+    skier.group,
+    cat.group,
+    deer.group,
+    adventurer.group,
+    family.group,
+    dog.group,
+    dog.tracks,
+    yeti.group,
+    yeti.tracks,
+  ];
+  scene.add(...models);
 
   function place(model: THREE.Group, x: number, s: number, ahead: number, yaw: number) {
     model.visible = true;
@@ -223,21 +235,23 @@ export function trailObstacles(scene: THREE.Scene, material: THREE.Material) {
 
   return (run: Run, distance: number) => {
     const { obstacles, player, time } = run;
-    skier.group.visible = cat.group.visible = family.group.visible = false;
-    deer.group.visible = yeti.group.visible = yeti.tracks.visible = false;
-    dog.group.visible = dog.tracks.visible = false;
+    for (const model of models) model.visible = false;
     for (const obstacle of obstacles) {
       const ahead = obstacle.s - distance;
       if (ahead > sightDistance || ahead < -6) continue;
       const { kind, x, s, startledAt } = obstacle;
-      if (kind === 'reindeer') {
-        place(models[kind], x, s, ahead, x < 0 ? -0.28 : Math.PI + 0.28);
+      if (kind === 'adventurer') {
+        place(adventurer.group, x, s, ahead, 0);
+        const reaction = startledAt === undefined ? 0 : time - startledAt;
+        adventurer.pose(s - player.s, run.speed, reaction, x < 0 ? 1 : -1, player.x - x);
+      } else if (kind === 'reindeer') {
+        place(deer.group, x, s, ahead, x < 0 ? -0.28 : Math.PI + 0.28);
         deer.pose(time, startledAt, x < 0 ? 1 : -1);
       } else if (kind === 'skier') {
-        place(models[kind], x, s, ahead, 0.13 * Math.sign(x));
+        place(skier.group, x, s, ahead, 0.13 * Math.sign(x));
         skier.pose(player.x - x, ahead, time, startledAt !== undefined);
       } else {
-        place(models[kind], x, s, ahead, groomerYaw(x));
+        place(cat.group, x, s, ahead, groomerYaw(x));
         cat.flash(time);
       }
     }

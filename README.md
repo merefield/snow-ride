@@ -10,6 +10,8 @@ Ski through a rolling alpine forest in this first-person Three.js game. Steer be
 
 Watch for trees, snowmen, stopped skiers and parked snow groomers. Ski too close and the skier screams or the groomer sounds its horn. A grazing reindeer will raise its head and snort if you pass close to its patch of grass. Listen for barking and watch for a loose dog running across the slope from either side. It keeps running in the same direction, so aim behind it. A near miss is harmless. A collision ends the run.
 
+Listen for the crack of an axe. An adventurer in a checked jacket is splitting firewood. Steer clear of him, the chopping block and the log pile. Pass close and he'll look up with an annoyed grunt.
+
 From level four onwards, you might hear a low roar warning you that a yeti is lumbering across the piste. Sightings are very rare. Give it a wide berth. It moves much more slowly than the dog.
 
 Watch out for a father and child in striped scarves. The child pushes a giant snowball across the slope. Follow the track it leaves and slip through the gap between the family and the rolling ball.
@@ -28,6 +30,8 @@ Look out for the rescue helicopter and the ski patrol chalet beyond the fence.
 With the game tab focused, press A on your Xbox controller and steer with the left stick. If several controllers are connected, press A or move the left stick on the one you want to use.
 
 On a touchscreen, slide outwards for a tighter turn and inwards to ease off. Lift your thumb or slide into the middle to go straight. You can switch sides by putting your other thumb down. The last thumb you put down steers until you lift it.
+
+For the tightest turns, slide close to either edge or push the left stick all the way over. The extra steering builds smoothly near the edge of the screen and through the last tenth of stick travel. Both reach the same maximum.
 
 The view banks into turns and dips as the skis land in a burst of powder. The wind whistles louder the higher you fly. Supported controllers give a short rumble on landing. Enable reduced motion in your system settings to turn off the bank, landing dip and rumble.
 

@@ -24,6 +24,58 @@ function formant(frequency: number, width: number) {
   };
 }
 
+// A short attack, the hollow knock of the stump and a second crack
+// as the fibres give way. Let the lower notes ring a little longer.
+export function woodChop(ctx: BaseAudioContext) {
+  const sound = ctx.createBuffer(1, rate * 0.31, rate);
+  const samples = sound.getChannelData(0);
+  const random = seededRandom(903);
+  const wood = formant(822, 215), splinter = formant(3470, 1710);
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / rate;
+    const noise = random() * 2 - 1;
+    const knock = Math.sin(tau * 183 * t) * Math.exp(-t * 23) +
+      0.81 * Math.sin(tau * 396 * t) * Math.exp(-t * 47);
+    const snap = Math.exp(-t * 120) + 0.72 * Math.exp(-Math.abs(t - 0.032) * 135);
+    const crack = wood(noise) * 3.1 * Math.exp(-t * 51) + (noise + splinter(noise)) * snap;
+    samples[i] = Math.tanh(knock * 0.67 + crack) * smooth(t / 0.001);
+  }
+  return sound;
+}
+
+// A gruff "hmph". Open up briefly, then drop into a creaky low register
+// and close the lips on a breathy, nasal tail.
+export function annoyedGrunt(ctx: BaseAudioContext) {
+  const sound = ctx.createBuffer(1, rate * 0.435, rate);
+  const samples = sound.getChannelData(0);
+  const random = seededRandom(919);
+  const chest = formant(288, 124), throat = formant(560, 163);
+  const mouth = formant(1190, 241), rasp = formant(2530, 482);
+  let cycle = 0, jitter = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / rate;
+    const noise = 2 * random() - 1;
+    jitter = 0.93 * jitter + 0.07 * noise;
+    const open = smooth(t / 0.094) * (1 - smooth((t - 0.153) / 0.08));
+    const pitch = 101 + 43 * smooth(t / 0.11) - 57 * smooth((t - 0.104) / 0.092);
+    cycle += (pitch + 57 * jitter + 4 * Math.sin(69 * t)) / rate;
+    const p = cycle % 1;
+    const pulse = p < 0.48
+      ? Math.sin(Math.PI * p / 0.48)
+      : p < 0.63
+      ? -2 * Math.sin(Math.PI * (p - 0.48) / 0.15)
+      : 0;
+    const rough = pulse * (1 + 0.34 * Math.cos(Math.PI * cycle) + 0.18 * Math.sin(t * 174));
+    const voice = rough * (1 - smooth((t - 0.21) / 0.086)) + noise * (0.29 + 0.53 * (1 - open));
+    const tone = chest(voice) * (0.97 - 0.47 * open) + throat(voice) * open * 1.34 +
+      mouth(voice) * (0.28 + 0.49 * open) + rasp(voice) * 0.24;
+    const breath = noise * smooth((t - 0.25) / 0.05) * 0.09;
+    const envelope = smooth(t / 0.048) * (1 - smooth((t - 0.22) / 0.215));
+    samples[i] = Math.tanh(tone * 1.74 + breath) * envelope;
+  }
+  return sound;
+}
+
 // The yeti's low growl breaks into two overlapping pitches. Resonances in
 // the throat and snarl keep the roar audible on speakers with little bass.
 export function yetiRoar(ctx: BaseAudioContext) {

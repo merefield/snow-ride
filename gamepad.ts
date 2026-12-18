@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 
-import { maxTurn } from './steering.ts';
+import { turnStrength } from './steering.ts';
 
 type Pad = {
   connected: boolean;
@@ -10,6 +10,7 @@ type Pad = {
 };
 
 const deadZone = 0.15;
+const extraTurnStart = 0.9;
 
 export class GamepadControls {
   private active = -1;
@@ -45,8 +46,11 @@ export class GamepadControls {
     }
     this.pad = pad;
     const x = pad.axes[0] ?? 0;
-    if (Math.abs(x) <= deadZone) return 0;
-    return Math.sign(x) * (Math.abs(x) - deadZone) / (1 - deadZone) * maxTurn;
+    const tilt = Math.abs(x);
+    if (tilt <= deadZone) return 0;
+    const amount = (tilt - deadZone) / (1 - deadZone);
+    const extra = (tilt - extraTurnStart) / (1 - extraTurnStart);
+    return Math.sign(x) * turnStrength(amount, extra);
   }
 
   async land(force = 1) {
